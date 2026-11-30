@@ -31,17 +31,23 @@
 
 # COMMAND ----------
 
-# DBTITLE 1,Install dependencies
-# torch/CUDA are preinstalled on the serverless GPU AI runtime (don't pin torch — a reinstall risks a
-# cuDNN mismatch). hf_transfer is required because the runtime sets HF_HUB_ENABLE_HF_TRANSFER=1; ray[data]
-# drives the fan-out. pyarrow==18.1.0 because ray[data]==2.59.0 requires pyarrow>=17 (the old
-# pyarrow==15.0.2 pin predates the ray 2.59 bump and is unsatisfiable). These pins conflict with the
-# serverless base env's pipConstraints.txt, so %pip (which force-adds -c pipConstraints.txt) can't
-# resolve them. Use a subprocess pip (NOT %pip) to bypass the constraints; capture output on failure.
+# DBTITLE 1,Install worker deps via %pip (captured by the serverless_gpu snapshot -> restored on Ray workers)
+# MAGIC %pip install -q torch==2.7.1 transformers==4.41.2 hf_transfer==0.1.9
+
+# COMMAND ----------
+
+# DBTITLE 1,Install orchestrator deps (driver-side)
+# REPRODUCIBILITY: serverless_gpu `ray_launch(remote=True)` SNAPSHOTS the NOTEBOOK's pip env and restores
+# it on the remote workers — but only %pip / notebook-scoped libraries are captured, a raw subprocess pip
+# is NOT. torch was the missing piece on the H100 workers (preinstalled on the A10/client-4 driver, absent
+# on the H100 worker base), so the ACTOR stack (torch/transformers/hf_transfer) is %pip-installed ABOVE so
+# it rides the snapshot onto every worker. pyarrow/ray[data] are installed here via subprocess (to bypass
+# pipConstraints.txt) for the driver's own use; the H100 worker base already provides them (the Ray
+# `read_parquet` succeeded on the worker — the import that failed was torch, in the actor).
 import subprocess, sys
 _r = subprocess.run(
     [sys.executable, "-m", "pip", "install", "-q",
-     "transformers==4.41.2", "pyarrow==18.1.0", "hf_transfer==0.1.9", "ray[data]==2.59.0"],
+     "pyarrow==18.1.0", "ray[data]==2.59.0"],
     capture_output=True, text=True,
 )
 print((_r.stdout or "")[-3000:])
@@ -81,7 +87,11 @@ BATCH_SIZE = 32
 ESM2_MODEL = "facebook/esm2_t33_650M_UR50D"
 
 SOURCE_TABLE = f"{catalog}.{schema}.sequence_db"
+# A bare (unqualified) override is qualified with the configured catalog.schema so it can't
+# accidentally resolve against the workspace default catalog (CREATE TABLE <bare> -> default-catalog).
 TARGET_TABLE = _target_override or f"{catalog}.{schema}.sequence_embeddings"
+if _target_override and "." not in _target_override:
+    TARGET_TABLE = f"{catalog}.{schema}.{_target_override}"
 # Stage paths on a UC Volume — both ends of the Ray run use these because UC
 # Volumes are FUSE-accessible from non-Spark clients (Ray, pyarrow).
 # Spark fills the input stage; Ray writes parquet to the output stage in
@@ -131,12 +141,12 @@ if not skip_embedding:
 from serverless_gpu.ray import ray_launch
 
 
+# The embedding deps (torch==2.7.1, transformers) are installed via %pip at the top of the notebook so
+# serverless_gpu's env snapshot carries them onto the Ray workers (see the install cell). The rank-0
+# driver here only needs `ray`; torch/transformers import inside the actor, where the snapshot applies.
 @ray_launch(gpus=NUM_WORKERS, gpu_type="h100", remote=True)
 def embed_with_ray():
-    import numpy as np
     import ray
-    import torch
-    from transformers import AutoTokenizer, AutoModel
 
     print(f"Ray cluster resources: {ray.cluster_resources()}")
 
@@ -144,6 +154,8 @@ def embed_with_ray():
         """Stateful Ray Data actor — loads ESM-2 once per actor (i.e. once per GPU)."""
 
         def __init__(self):
+            import torch
+            from transformers import AutoTokenizer, AutoModel
             self.tokenizer = AutoTokenizer.from_pretrained(ESM2_MODEL)
             self.model = AutoModel.from_pretrained(
                 ESM2_MODEL, torch_dtype=torch.float16
@@ -152,6 +164,8 @@ def embed_with_ray():
             print(f"ESM-2 (FP16) loaded on {torch.cuda.get_device_name(0)}")
 
         def __call__(self, batch):
+            import numpy as np
+            import torch
             seqs = list(batch["sequence"])
             tokens = self.tokenizer(
                 seqs,

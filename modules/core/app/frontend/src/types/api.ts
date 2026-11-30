@@ -819,6 +819,14 @@ export type AntibodyColorRequest = {
 
 export type AntibodyColorResponse = { viewer_html: string }
 
+// Read-from-Volume (reusable file reader) — POST /api/volume/read_text
+export interface VolumeReadResponse {
+  path: string
+  filename: string
+  size_bytes: number
+  content: string
+}
+
 export type AntibodyDefaultsResponse = {
   default_weights: Record<string, number>
   antigen_pdb: string

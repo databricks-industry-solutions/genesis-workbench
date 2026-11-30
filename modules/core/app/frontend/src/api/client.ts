@@ -72,6 +72,7 @@ import type {
   VariantCallingStartRequest,
   VcfIngestionPickerResponse,
   VcfIngestionStartRequest,
+  VolumeReadResponse,
   EndpointStatusResponse,
   HealthResponse,
   MeResponse,
@@ -476,6 +477,13 @@ export const api = {
     request<AntibodyColorResponse>('/api/antibody_design/color_structure', {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+
+  // Read-from-Volume (reusable across tabs: antigen/motif PDB, FASTA, …)
+  readVolumeFile: (path: string) =>
+    request<VolumeReadResponse>('/api/volume/read_text', {
+      method: 'POST',
+      body: JSON.stringify({ path }),
     }),
 
   // Vaccine Immunogen Design (VHH) — RFD4-Proteina in-process motif-scaffolding loop
