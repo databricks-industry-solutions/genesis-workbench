@@ -134,7 +134,7 @@ def _search(
 
     if by == "run_name":
         runs = runs[
-            runs["tags.mlflow.runName"].astype(str).str.contains(text, case=False, na=False)
+            runs["tags.mlflow.runName"].astype(str).str.contains(text, case=False, na=False, regex=False)
         ]
         if runs.empty:
             return []
