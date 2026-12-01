@@ -145,7 +145,11 @@ if not (dbutils.widgets.get("use_inprocess_ame").lower() in ("true", "1", "yes")
         "databricks-sql-connector==4.0.2",
         "mlflow==2.22.0",
         "numpy==1.26.4",
-        "pandas==1.5.3",
+        # pandas 1.5.3 predates Python 3.12 (no cp312 wheel → source build fails)
+        # and conflicts with databricks-sql-connector 4.x (needs pandas>=2). The
+        # Fast-path CPU job runs on serverless client '4' = Python 3.12, so pin a
+        # py3.12 wheel that satisfies the connector. numpy 1.26.4 is compatible.
+        "pandas==2.2.3",
         "biopython==1.84",
     ])
 else:

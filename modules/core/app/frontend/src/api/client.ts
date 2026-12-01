@@ -72,6 +72,7 @@ import type {
   VariantCallingStartRequest,
   VcfIngestionPickerResponse,
   VcfIngestionStartRequest,
+  VolumeReadResponse,
   EndpointStatusResponse,
   HealthResponse,
   MeResponse,
@@ -206,7 +207,12 @@ export const api = {
       body: JSON.stringify({ sequence, experiment_name, run_name }),
     }),
 
-  alphafoldStart: (body: { sequence: string; experiment_name: string; run_name: string }) =>
+  alphafoldStart: (body: {
+    sequence: string
+    experiment_name: string
+    run_name: string
+    use_msa?: boolean
+  }) =>
     request<AlphaFoldStartResponse>('/api/large_molecule/alphafold/start', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -471,6 +477,13 @@ export const api = {
     request<AntibodyColorResponse>('/api/antibody_design/color_structure', {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+
+  // Read-from-Volume (reusable across tabs: antigen/motif PDB, FASTA, …)
+  readVolumeFile: (path: string) =>
+    request<VolumeReadResponse>('/api/volume/read_text', {
+      method: 'POST',
+      body: JSON.stringify({ path }),
     }),
 
   // Vaccine Immunogen Design (VHH) — RFD4-Proteina in-process motif-scaffolding loop

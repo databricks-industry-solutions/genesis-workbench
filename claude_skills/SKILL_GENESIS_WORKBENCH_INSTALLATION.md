@@ -19,7 +19,7 @@ Genesis Workbench deploys through **modules**, each containing sub-modules with 
 
 **Available modules:**
 - `core` — UI app (React + FastAPI Databricks App named genesis-workbench), shared library, initialization workflows (MUST be deployed first)
-- `large_molecule` — ESMFold, AlphaFold2, ProteinMPNN, RFDiffusion, Boltz-1, ESM2 Embeddings, Sequence Search
+- `large_molecule` — ESMFold, OpenFold3, ProteinMPNN, RFDiffusion, Boltz-1, ESM2 Embeddings, Sequence Search
 - `single_cell` — scGPT (embeddings + perturbation), SCimilarity (3 endpoints), Scanpy, rapids-singlecell (part of scverse)
 - `small_molecule` — Chemprop (BBBP, ClinTox, ADMET), DiffDock (molecular docking), Proteina-Complexa (binder design)
 - `genomics` — VCF Ingestion (Glow), Variant Annotation (ClinVar), GWAS Analysis
@@ -37,7 +37,8 @@ Genesis Workbench deploys through **modules**, each containing sub-modules with 
 5. **Unity Catalog** — identify or create a catalog for the application
 6. **Exclusive schema** — a schema name used only by Genesis Workbench (created automatically if it doesn't exist)
 7. **SQL Warehouse** — provision a `2X-Small` warehouse
-8. **BioNeMo only**: Build Docker container from `/modules/bionemo/docker/` and push to a container repo. See `build_docker.sh` in that directory.
+
+> **No Docker *build* for any module.** BioNeMo is containerless (serverless GPU + Transformer Engine). Parabricks (a `genomics` submodule) pulls the stock NVIDIA NGC image at deploy — no build, no NGC creds — **but the `genomics` deploy runs `databricks air images push`, which needs Docker Desktop *running locally* to pull the image and push it to the Databricks Artifact Registry.** Start Docker before `./deploy.sh genomics` or it aborts at the first submodule with `daemon not running`.
 
 ## Environment Configuration
 
@@ -60,15 +61,11 @@ app_name=<Databricks App name>
 secret_scope_name=<Unique secret scope name — app will create it>
 ```
 
-### module.env — BioNeMo Module (`modules/bionemo/module.env`)
+### BioNeMo Module — NO `module.env`, no Docker
 
-```
-bionemo_docker_userid=<Docker repo user ID>
-bionemo_docker_token=<Docker repo token>
-bionemo_docker_image=<Docker image tag>
-```
+BioNeMo ESM-2 finetune/inference is **containerless**: it runs on serverless GPU (`GPU_1xA10`) as notebook jobs that read ESM-2 from Hugging Face and run on Transformer Engine. There is **no Docker image, no NGC container, and no `modules/bionemo/module.env`** — `deploy.sh` just registers the jobs and the UI launches them on demand. (Earlier releases required `bionemo_docker_*` creds + a pre-built image via `build_docker.sh`; **Docker build is no longer necessary.**)
 
-**Security note:** `bionemo_docker_token` (and `parabricks_docker_token`) are passed as plaintext DAB variables — visible in job definitions via API. For hardening, store in a secret scope and reference via `{{secrets/scope/key}}`.
+Likewise **Parabricks** (a `genomics` submodule) needs no docker creds and no image build — the stock **NVIDIA NGC** container is public. **But the `genomics` deploy's `gwas` submodule runs `databricks air images push`, which pulls that NGC image via *local Docker* and pushes it to the Databricks Artifact Registry — so Docker Desktop must be running locally** (else the deploy aborts at the first submodule). No `modules/genomics/module.env` is required; both `genomics/deploy.sh` and `bionemo/deploy.sh` append `module.env` only when the file exists, so a missing file is correct — don't fabricate one.
 
 ### module.env — Large Molecule Module (`modules/large_molecule/module.env`) — OPTIONAL
 
@@ -76,7 +73,7 @@ bionemo_docker_image=<Docker image tag>
 hf_token=<Hugging Face token with access to the RFD4-Proteina weights>
 ```
 
-Only needed to serve **RFD4-Proteina** (large_molecule/rfd4_proteina + the Antibody/Vaccine workflows). RFD4's code (public [RosettaCommons/RFD4-Proteina](https://github.com/RosettaCommons/RFD4-Proteina)) and weights (public [`nvidia/RFD4-Proteina`](https://huggingface.co/nvidia/RFD4-Proteina)) currently need **no credentials**, so this file is OPTIONAL. If present, `modules/large_molecule/deploy.sh` seeds `hf_token` into the `dbx_genesis_workbench/hf_token` secret and **excludes it from the `--var` paste** (unlike the docker tokens above, it is a real secret, not a plaintext job variable). Set it to stay working if the weights repo becomes gated or for a private fork.
+Only needed to serve **RFD4-Proteina** (large_molecule/rfd4_proteina + the Antibody/Vaccine workflows). RFD4's code (public [RosettaCommons/RFD4-Proteina](https://github.com/RosettaCommons/RFD4-Proteina)) and weights (public [`nvidia/RFD4-Proteina`](https://huggingface.co/nvidia/RFD4-Proteina)) currently need **no credentials**, so this file is OPTIONAL. If present, `modules/large_molecule/deploy.sh` seeds `hf_token` into the `dbx_genesis_workbench/hf_token` secret and **excludes it from the `--var` paste** (it is a real secret, put into the scope rather than passed as a plaintext job variable). Set it to stay working if the weights repo becomes gated or for a private fork.
 
 ### Cloud-Specific Configuration
 
@@ -146,7 +143,7 @@ Deploy modules sequentially. Wait for all background jobs to complete before dep
 **Deployment time notes:**
 - `single_cell` — SCimilarity downloads ~2GB model weights from Zenodo on first deploy (~60 min). Re-deploys skip if files exist in Volume. scGPT downloads ~3GB from Google Drive.
 - `small_molecule` — DiffDock and Proteina-Complexa download model checkpoints from NVIDIA NGC.
-- `large_molecule` — AlphaFold2 downloads reference databases (~2TB). Boltz downloads from HuggingFace.
+- `large_molecule` — OpenFold3 stages a ~2 GB checkpoint to a Volume at deploy and fetches MSA from the remote ColabFold server (no multi-TB databases). Boltz downloads from HuggingFace.
 
 ### Step 4: Post-Deploy Verification
 
@@ -188,8 +185,8 @@ databricks jobs reset --json '<updated_job_spec>'  # Fix if needed
 ```
 Affected jobs: `run_scanpy_gwb`, `run_rapidssinglecell_gwb`, `register_scgpt`, `register_scimilarity`, `register_proteinmpnn`, `register_rfdiffusion`
 
-### AlphaFold Download Failures
-Five stacked issues on AWS: spot preemption, FTP/rsync blocked on VPC, heredoc quoting in `%sh` cells, path parsing, and HTML href regex. Fixed in code — `download_setup.py` and `download_pdb_mmcif.py` now use `aria2c` with explicit URL parsing.
+### OpenFold3 Checkpoint Staging
+OpenFold3 has no multi-TB database download. The ~2 GB OpenBind-0 checkpoint is staged to a UC Volume once at deploy (a serverless-CPU `stage_checkpoint` task) and restored by the fold job, so the GPU fold node never re-downloads it. MSA comes from the remote ColabFold server at fold time.
 
 ### Boltz PyTorch Version Mismatch
 `conda_env.yml` had `torch==2.3.1+cu121` but `transformers>=4.41` required torch>=2.4. Fixed: updated to `torch==2.4.1+cu121`, `torchvision==0.19.1+cu121`. Pins: `transformers>=4.41,<4.50`, `sentence-transformers>=2.7,<3`.

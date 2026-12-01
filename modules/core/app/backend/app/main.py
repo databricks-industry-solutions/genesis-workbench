@@ -26,6 +26,7 @@ from app.routers import (
     single_cell,
     small_molecule,
     vaccine_immunogen,
+    volume,
 )
 from app.services.workbench import initialize_lib
 
@@ -80,6 +81,7 @@ app.include_router(kermt.router)
 app.include_router(rfd4.router)
 app.include_router(antibody_design.router)
 app.include_router(vaccine_immunogen.router)
+app.include_router(volume.router)
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 

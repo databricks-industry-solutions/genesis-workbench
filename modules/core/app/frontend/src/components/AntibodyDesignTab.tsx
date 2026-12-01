@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import { DispatchSuccess } from '@/components/DispatchSuccess'
 import { MolstarViewer } from '@/components/MolstarViewer'
+import { ReadFromVolume } from '@/components/ReadFromVolume'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import type { AntibodyRefRow, DBRunRow } from '@/types/api'
 import { cn } from '@/lib/utils'
@@ -140,8 +141,16 @@ export function AntibodyDesignTab() {
         {/* LEFT — antigen + loop params */}
         <div className="space-y-3">
           <div className="rounded-md border border-border bg-card p-3 text-xs">
-            <div className="mb-2 font-medium uppercase tracking-wide text-muted-foreground">
-              Antigen target
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-medium uppercase tracking-wide text-muted-foreground">
+                Antigen target
+              </span>
+              <ReadFromVolume
+                onLoad={(content) => setAntigenPdb(content)}
+                title="Read antigen PDB from Volume"
+                placeholder="/Volumes/<catalog>/<schema>/<volume>/antigen.pdb"
+                accept=".pdb, .cif"
+              />
             </div>
             <label className="block">
               <span className="mb-1 block text-muted-foreground">Antigen structure (PDB)</span>
@@ -483,7 +492,7 @@ const _AXIS_LABELS: [string, string][] = [
 // the blue→white→red "uncertainty" ramp for coded categories, the AlphaFold pLDDT palette, and the
 // chain-id colors. Rendered inline next to the dropdown so the colors are self-explanatory.
 const COLOR_LEGENDS: Record<string, [string, string][]> = {
-  chain: [['#16a085', 'Antibody'], ['#e67e22', 'Antigen']],
+  chain: [['#add8e6', 'Antibody'], ['#ffffe0', 'Antigen'], ['#cc0000', 'Epitope (sticks)']],
   epitope_paratope: [['#c0392b', 'Epitope'], ['#e8e8e8', 'Paratope'], ['#4e79c7', 'Other']],
   cdr_fr: [['#e8e8e8', 'CDR1'], ['#e39a9a', 'CDR2'], ['#c0392b', 'CDR3'], ['#4e79c7', 'Framework']],
   plddt: [['#0053d6', '≥90'], ['#65cbf3', '70–90'], ['#ffdb13', '50–70'], ['#ff7d45', '<50']],

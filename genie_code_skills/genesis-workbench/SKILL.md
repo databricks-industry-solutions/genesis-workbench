@@ -14,6 +14,7 @@ indices**, and dispatch its **batch jobs** — **never `import genesis_workbench
 |---|---|
 | Run a model on an input (fold/design a protein, dock, generate molecules, predict ADMET/solubility/Tm, embed sequences or cells) | **gwb-serving-endpoints** |
 | Design or optimize a protein for *their own* target (binder / ligand-binder / motif / de novo / optimize) | **protein-design-from-paper** |
+| Call germline variants from sequencing reads + interpret them clinically (GPU Parabricks/DeepVariant → ClinVar, Glow-free) | **variant-calling-from-paper** |
 | Find similar proteins by embedding | **gwb-sequence-search** |
 | Annotate / embed / perturb single cells (scRNA-seq, AnnData) | **gwb-single-cell** |
 | Nearest-neighbor / similarity / annotation over any GWB index | **gwb-vector-search** |
@@ -34,6 +35,6 @@ indices**, and dispatch its **batch jobs** — **never `import genesis_workbench
 
 ## What's installed here
 Models span **large-molecule** (ESMFold, Boltz-2, Proteina-Complexa, RFdiffusion, ProteinMPNN, ESM-2,
-AlphaFold2-monomer), **small-molecule** (ChemProp/KERMT ADMET, DiffDock, GenMol, NetSolP, DeepSTABp,
+OpenFold3), **small-molecule** (ChemProp/KERMT ADMET, DiffDock, GenMol, NetSolP, DeepSTABp,
 PLTNUM, MHCflurry), **single-cell** (TEDDY, scGPT, SCimilarity), and **genomics** (Parabricks, GWAS, VCF).
 Run **gwb-discover-resources** to see exactly what's deployed and awake in this workspace.
