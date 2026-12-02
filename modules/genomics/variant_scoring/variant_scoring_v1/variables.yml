@@ -1,0 +1,69 @@
+variables:
+  current_user:
+    description: User deploying the bundle. Can apply to service principals as well.
+    default: ${workspace.current_user.userName}
+
+  current_working_directory:
+    description: Working directory or bundle root.
+    default: /Users/${var.current_user}/.bundle/${bundle.name}/${bundle.target}
+
+  workspace_url:
+    description: Workspace url for deployment
+
+  common_resource_tags:
+    description: Resource tags
+    default:
+      application: genesis_workbench
+      module: variant_scoring
+      created_by: ${workspace.current_user.short_name}
+
+  # Shared compute vars from application.env / <cloud>.env (declared because the module deploy passes them).
+  cpu_node_type:
+    description: Node type for CPU vms
+  t4_node_type:
+    description: Node type for T4 GPUs
+  a10_node_type:
+    description: Node type for A10 GPUs
+  gpu_small_setting:
+    description: The config setting for small gpu
+  gpu_medium_setting:
+    description: The config setting for medium gpu
+  gpu_large_setting:
+    description: The config setting for large gpu
+
+  core_catalog_name:
+    description: Primary catalog where data, models, and files are stored for this project.
+  core_schema_name:
+    description: The schema where core components will be installed.
+  sql_warehouse_id:
+    description: Id of the SQL Warehouse that will be used by the app
+
+  # --- CodonFM model (reuse the codonfm submodule's Volume; variant scoring uses the CDWT checkpoint) ---
+  codonfm_model_volume:
+    description: UC volume (owned by the codonfm submodule) holding the CodonFM weights
+    default: codonfm
+  cdwt_hf_repo:
+    description: HF repo for the CDWT checkpoint (stronger for variant effect prediction)
+    default: nvidia/CodonFM-Encodon-5B-CDWT-v1
+  cdwt_weights_file:
+    description: CDWT safetensors filename
+    default: CodonFM-Encodon-5B-CDWT-v1.safetensors
+  codonfm_git_url:
+    description: CodonFM source repo (Apache-2.0) cloned at runtime
+    default: https://github.com/NVIDIA-BioNeMo/CodonFM
+
+  # --- transcript reference (GENCODE GTF -> process_gtf.py table), staged to this submodule's Volume ---
+  ref_volume:
+    description: UC volume for the processed GENCODE transcript table
+    default: variant_scoring_reference
+  gencode_gtf_url:
+    description: GENCODE GRCh38 GTF (processed by NVIDIA data_scripts/process_gtf.py)
+    default: https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_47/gencode.v47.basic.annotation.gtf.gz
+
+  # --- reference genome FASTA (reuse the one already staged for variant calling) ---
+  fasta_volume:
+    description: UC volume holding the GRCh38 genome FASTA (from the gwas/variant-calling setup)
+    default: gwas_reference
+  fasta_rel_path:
+    description: FASTA path within fasta_volume
+    default: genomes/GRCh38_full_analysis_set_plus_decoy_hla.fa
