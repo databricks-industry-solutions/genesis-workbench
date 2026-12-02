@@ -1,0 +1,11 @@
+resources:
+  volumes:
+    # Holds the ~19 GB CodonFM Encodon-5B weights (CodonFM-Encodon-5B-v1.safetensors + config.json),
+    # staged once by the register job's stage_weights task. Created by `databricks bundle deploy` so it
+    # exists before staging. Batch workflows restore the weights from here (no HF dependency at run time).
+    codonfm_volume:
+      catalog_name: ${var.core_catalog_name}
+      schema_name: ${var.core_schema_name}
+      name: ${var.model_volume}
+      volume_type: MANAGED
+      comment: CodonFM Encodon-5B weights for batch workflows (variant scoring, codon optimization).
