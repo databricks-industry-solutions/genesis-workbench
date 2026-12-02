@@ -1,0 +1,53 @@
+resources:
+  jobs:
+    codon_optimization_register:
+      name: codon_optimization_register
+      email_notifications:
+        on_success:
+          - ${var.current_user}
+        on_failure:
+          - ${var.current_user}
+      notification_settings:
+        no_alert_for_skipped_runs: true
+        no_alert_for_canceled_runs: true
+
+      tasks:
+        # Register-only (no staging — the CodonFM weights are staged by the codonfm submodule). Persist
+        # the run job id, grant app permissions (job + codonfm Volume READ), register the batch model.
+        - task_key: register_run_job
+          max_retries: 0
+          environment_key: cpu_env
+          notebook_task:
+            notebook_path: ../notebooks/register_codon_optimization_job.py
+            source: WORKSPACE
+          health:
+            rules:
+              - metric: RUN_DURATION_SECONDS
+                op: GREATER_THAN
+                value: 600
+
+      parameters:
+        - name: catalog
+          default: ${var.core_catalog_name}
+        - name: schema
+          default: ${var.core_schema_name}
+        - name: codonfm_model_volume
+          default: ${var.codonfm_model_volume}
+        - name: user_email
+          default: ${var.current_user}
+        - name: sql_warehouse_id
+          default: ${var.sql_warehouse_id}
+        - name: run_codon_optimization_job_id
+          default: ${resources.jobs.codon_optimization.id}
+        - name: databricks_app_names
+          default: genesis-workbench:mcp-genesis-workbench
+
+      environments:
+        - environment_key: cpu_env
+          spec:
+            client: '4'
+
+      tags: ${var.common_resource_tags}
+
+      queue:
+        enabled: true
