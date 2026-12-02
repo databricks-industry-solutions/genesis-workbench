@@ -11,7 +11,7 @@
 # COMMAND ----------
 dbutils.widgets.text("catalog", "genesis_workbench", "Catalog")
 dbutils.widgets.text("schema", "genesis_schema", "Schema")
-dbutils.widgets.text("codonfm_model_volume", "codonfm", "CodonFM model Volume")
+dbutils.widgets.text("codonfm_model_volume", "codonfm_weights", "Shared CodonFM weights Volume")
 dbutils.widgets.text("cdwt_hf_repo", "nvidia/CodonFM-Encodon-5B-CDWT-v1", "HF repo (CDWT)")
 dbutils.widgets.text("cdwt_weights_file", "CodonFM-Encodon-5B-CDWT-v1.safetensors", "Weights file")
 
@@ -27,6 +27,8 @@ import os, shutil, subprocess, time
 LOCAL = "/tmp/cdwt_dl"
 VOL = f"/Volumes/{CATALOG}/{SCHEMA}/{VOLUME}/weights_cdwt"
 MARKER = os.path.join(VOL, ".cdwt_complete")
+# Shared weights Volume is not bundle-owned — ensure it exists so variant_scoring can deploy standalone.
+spark.sql(f"CREATE VOLUME IF NOT EXISTS {CATALOG}.{SCHEMA}.{VOLUME}")
 os.makedirs(LOCAL, exist_ok=True)
 os.makedirs(VOL, exist_ok=True)
 

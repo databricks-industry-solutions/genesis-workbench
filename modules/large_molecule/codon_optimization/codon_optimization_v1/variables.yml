@@ -41,11 +41,14 @@ variables:
     description: The experiment to which all registered modules are logged
     default: dbx_genesis_workbench_modules
 
-  # CodonFM model — reuse the codonfm submodule's Volume (base Encodon-5B is the codon-optimization model;
-  # the CDWT checkpoint is reserved for variant effect per its model card).
+  # CodonFM model — shared weights Volume (create-/stage-if-absent so this module deploys standalone).
+  # Base Encodon-5B is the codon-optimization model (CDWT is reserved for variant effect per its card).
   codonfm_model_volume:
-    description: UC volume (owned by the codonfm submodule) holding the CodonFM weights
-    default: codonfm
+    description: Shared UC volume for CodonFM weights (create-if-absent; plain 5B staged to weights/)
+    default: codonfm_weights
+  hf_repo:
+    description: HF repo to stage-if-absent the base CodonFM-5B weights
+    default: nvidia/CodonFM-Encodon-5B-v1
   weights_file:
     description: CodonFM base checkpoint filename (codon optimization uses the base 5B, not CDWT)
     default: CodonFM-Encodon-5B-v1.safetensors

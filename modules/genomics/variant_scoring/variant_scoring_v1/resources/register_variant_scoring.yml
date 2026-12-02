@@ -42,6 +42,21 @@ resources:
                 op: GREATER_THAN
                 value: 2400
 
+        # Ensure the GRCh38 FASTA is available: reuse the variant-calling one if present, else self-stage
+        # (keeps variant_scoring standalone). Serverless CPU.
+        - task_key: stage_fasta
+          max_retries: 1
+          environment_key: cpu_env
+          notebook_task:
+            notebook_path: ../notebooks/stage_fasta.py
+            source: WORKSPACE
+          timeout_seconds: 5400
+          health:
+            rules:
+              - metric: RUN_DURATION_SECONDS
+                op: GREATER_THAN
+                value: 3600
+
         # Register-only: persist the scoring job id, grant app permissions (job + Volumes), register the
         # 'variant_scoring' batch model. Runs after the stage tasks.
         - task_key: register_run_job
@@ -49,6 +64,7 @@ resources:
           depends_on:
             - task_key: stage_cdwt
             - task_key: stage_gencode
+            - task_key: stage_fasta
           notebook_task:
             notebook_path: ../notebooks/register_variant_scoring_job.py
             source: WORKSPACE
@@ -84,6 +100,10 @@ resources:
           default: ${var.cdwt_weights_file}
         - name: gencode_gtf_url
           default: ${var.gencode_gtf_url}
+        - name: fasta_rel_path
+          default: ${var.fasta_rel_path}
+        - name: fasta_download_base_url
+          default: ${var.fasta_download_base_url}
 
       environments:
         - environment_key: cpu_env

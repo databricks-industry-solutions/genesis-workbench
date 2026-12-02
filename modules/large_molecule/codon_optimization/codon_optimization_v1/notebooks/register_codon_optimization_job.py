@@ -9,7 +9,7 @@
 
 dbutils.widgets.text("catalog", "genesis_workbench", "Catalog")
 dbutils.widgets.text("schema", "dev_core", "Schema")
-dbutils.widgets.text("codonfm_model_volume", "codonfm", "CodonFM model Volume")
+dbutils.widgets.text("codonfm_model_volume", "codonfm_weights", "Shared CodonFM weights Volume")
 dbutils.widgets.text("run_codon_optimization_job_id", "0", "Codon Optimization Job ID")
 dbutils.widgets.text("user_email", "a@b.com", "Email of the user running the deploy")
 dbutils.widgets.text("sql_warehouse_id", "0", "SQL Warehouse Id")

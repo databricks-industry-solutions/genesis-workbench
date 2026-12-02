@@ -14,7 +14,7 @@
 # COMMAND ----------
 dbutils.widgets.text("catalog", "genesis_workbench", "Catalog")
 dbutils.widgets.text("schema", "genesis_schema", "Schema")
-dbutils.widgets.text("model_volume", "codonfm", "Model Volume")
+dbutils.widgets.text("model_volume", "codonfm_weights", "Shared CodonFM weights Volume")
 dbutils.widgets.text("hf_repo", "nvidia/CodonFM-Encodon-5B-v1", "HF repo")
 dbutils.widgets.text("hf_weights_file", "CodonFM-Encodon-5B-v1.safetensors", "Weights file")
 
@@ -30,6 +30,8 @@ import os, shutil, subprocess
 LOCAL = "/tmp/codonfm_dl"
 VOL = f"/Volumes/{CATALOG}/{SCHEMA}/{VOLUME}/weights"
 MARKER = os.path.join(VOL, ".codonfm_complete")
+# Shared weights Volume is not bundle-owned — ensure it exists so any module can deploy standalone.
+spark.sql(f"CREATE VOLUME IF NOT EXISTS {CATALOG}.{SCHEMA}.{VOLUME}")
 os.makedirs(LOCAL, exist_ok=True)
 os.makedirs(VOL, exist_ok=True)
 

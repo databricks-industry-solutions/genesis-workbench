@@ -40,10 +40,12 @@ variables:
   sql_warehouse_id:
     description: Id of the SQL Warehouse that will be used by the app
 
-  # UC Volume that holds the CodonFM Encodon-5B weights, staged once at deploy. Created by bundle deploy.
+  # Shared CodonFM weights Volume (NOT bundle-owned — created via CREATE VOLUME IF NOT EXISTS in the stage
+  # notebook so any module can deploy standalone and reuse/stage-if-absent). Holds weights/ (plain 5B) and
+  # weights_cdwt/ (CDWT, staged by variant_scoring).
   model_volume:
-    description: UC volume for the CodonFM Encodon-5B weights
-    default: codonfm
+    description: Shared UC volume for the CodonFM weights (create-if-absent; stage-if-absent per module)
+    default: codonfm_weights
 
   # Weights live on HF (nvidia/CodonFM-Encodon-5B-v1, NVIDIA Open Model License, NOT gated). Staged to the
   # Volume once; batch jobs restore from the Volume (no HF dependency at run time).

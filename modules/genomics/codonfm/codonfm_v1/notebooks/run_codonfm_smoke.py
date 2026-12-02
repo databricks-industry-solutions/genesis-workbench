@@ -19,7 +19,7 @@ dbutils.library.restartPython()
 # COMMAND ----------
 dbutils.widgets.text("catalog", "genesis_workbench", "Catalog")
 dbutils.widgets.text("schema", "genesis_schema", "Schema")
-dbutils.widgets.text("model_volume", "codonfm", "Model Volume")
+dbutils.widgets.text("model_volume", "codonfm_weights", "Shared CodonFM weights Volume")
 dbutils.widgets.text("user_email", "a@b.com", "User email")
 dbutils.widgets.text("hf_weights_file", "CodonFM-Encodon-5B-v1.safetensors", "Weights file")
 dbutils.widgets.text("codonfm_git_url", "https://github.com/NVIDIA-BioNeMo/CodonFM", "CodonFM source repo")

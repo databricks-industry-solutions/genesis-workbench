@@ -38,10 +38,10 @@ variables:
   sql_warehouse_id:
     description: Id of the SQL Warehouse that will be used by the app
 
-  # --- CodonFM model (reuse the codonfm submodule's Volume; variant scoring uses the CDWT checkpoint) ---
+  # --- CodonFM model (shared weights Volume, create-/stage-if-absent; variant scoring uses CDWT) ---
   codonfm_model_volume:
-    description: UC volume (owned by the codonfm submodule) holding the CodonFM weights
-    default: codonfm
+    description: Shared UC volume for CodonFM weights (create-if-absent; CDWT staged to weights_cdwt/)
+    default: codonfm_weights
   cdwt_hf_repo:
     description: HF repo for the CDWT checkpoint (stronger for variant effect prediction)
     default: nvidia/CodonFM-Encodon-5B-CDWT-v1
@@ -60,10 +60,14 @@ variables:
     description: GENCODE GRCh38 GTF (processed by NVIDIA data_scripts/process_gtf.py)
     default: https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_47/gencode.v47.basic.annotation.gtf.gz
 
-  # --- reference genome FASTA (reuse the one already staged for variant calling) ---
+  # --- reference genome FASTA: reuse the variant-calling FASTA if present (gwas_reference), else
+  #     self-stage into this submodule's ref_volume (stage-if-absent) so variant_scoring deploys standalone ---
   fasta_volume:
-    description: UC volume holding the GRCh38 genome FASTA (from the gwas/variant-calling setup)
+    description: UC volume where the variant-calling GRCh38 FASTA lives, reused if present
     default: gwas_reference
   fasta_rel_path:
-    description: FASTA path within fasta_volume
+    description: FASTA path within the FASTA volume (same relative path in gwas_reference and ref_volume)
     default: genomes/GRCh38_full_analysis_set_plus_decoy_hla.fa
+  fasta_download_base_url:
+    description: Base URL to self-stage the GRCh38 analysis-set FASTA (1000G AWS S3 mirror) if not already present
+    default: https://1000genomes.s3.amazonaws.com/technical/reference/GRCh38_reference_genome

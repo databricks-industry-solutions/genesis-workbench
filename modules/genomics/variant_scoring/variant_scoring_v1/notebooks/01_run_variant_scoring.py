@@ -101,7 +101,11 @@ try:
         from pyfaidx import Fasta
         tsv = sorted(glob.glob(f"/Volumes/{CAT}/{SCH}/{W['ref_volume']}/gencode/*.processed.tsv"))[0]
         TX = pd.read_csv(tsv, sep="\t")
-        FASTA = f"/Volumes/{CAT}/{SCH}/{W['fasta_volume']}/{W['fasta_rel_path']}"
+        # reuse the variant-calling FASTA if present, else this submodule's self-staged copy (stage_fasta)
+        _fa_cands = [f"/Volumes/{CAT}/{SCH}/{W['fasta_volume']}/{W['fasta_rel_path']}",
+                     f"/Volumes/{CAT}/{SCH}/{W['ref_volume']}/{W['fasta_rel_path']}"]
+        FASTA = next((p for p in _fa_cands if os.path.exists(p)), None)
+        assert FASTA, f"GRCh38 FASTA not found in {_fa_cands} — run stage_fasta first"
         fa = Fasta(FASTA, build_index=False)
         _COMP = str.maketrans("ACGTN", "TGCAN")
         def _rc(s): return s.translate(_COMP)[::-1]

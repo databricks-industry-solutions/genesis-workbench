@@ -9,7 +9,7 @@
 
 dbutils.widgets.text("catalog", "genesis_workbench", "Catalog")
 dbutils.widgets.text("schema", "dev_core", "Schema")
-dbutils.widgets.text("codonfm_model_volume", "codonfm", "CodonFM model Volume")
+dbutils.widgets.text("codonfm_model_volume", "codonfm_weights", "Shared CodonFM weights Volume")
 dbutils.widgets.text("ref_volume", "variant_scoring_reference", "Reference Volume")
 dbutils.widgets.text("fasta_volume", "gwas_reference", "FASTA Volume")
 dbutils.widgets.text("run_variant_scoring_job_id", "0", "Variant Scoring Job ID")
@@ -81,8 +81,13 @@ os.environ["DATABRICKS_APP_NAMES"] = ",".join(
 )
 
 set_app_permissions_for_job(job_id=run_variant_scoring_job_id, user_email=user_email)
+# Grant READ on the Volumes the app may read. fasta_volume (gwas_reference) is optional — it only exists
+# if the variant-calling setup ran; skip gracefully when variant_scoring is deployed standalone.
 for vol in (codonfm_model_volume, ref_volume, fasta_volume):
-    set_app_permissions_for_volume(volume_full_name=f"{catalog}.{schema}.{vol}", write=False)
+    try:
+        set_app_permissions_for_volume(volume_full_name=f"{catalog}.{schema}.{vol}", write=False)
+    except Exception as e:  # noqa: BLE001
+        print(f"skip volume grant for {vol} (not present / not grantable): {e}")
 
 # COMMAND ----------
 
