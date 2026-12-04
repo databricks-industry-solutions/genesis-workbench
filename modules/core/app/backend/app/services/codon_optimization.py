@@ -201,7 +201,7 @@ _NUM_COLS = (
     "gc_naive",
     "gc_optimized",
 )
-_STR_COLS = ("id", "host", "protein_preserved", "optimized_cds", "error")
+_STR_COLS = ("id", "host", "protein_preserved", "naive_cds", "optimized_cds", "error")
 
 
 def pull_codon_optimization_results(run_id: str) -> pd.DataFrame:

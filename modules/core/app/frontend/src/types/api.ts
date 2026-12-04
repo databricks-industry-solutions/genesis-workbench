@@ -778,6 +778,7 @@ export type OptimizedProtein = {
   seq_likelihood_optimized: number | null
   gc_naive: number | null
   gc_optimized: number | null
+  naive_cds: string | null
   optimized_cds: string | null
   error: string | null
 }

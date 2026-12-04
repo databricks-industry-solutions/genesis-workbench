@@ -30,6 +30,12 @@ right by its gain (CVD-validated pair, light+dark, theme-aware PlotlyChart). The
 are grouped by their design iteration (parsed from ids like `iter3_cand1`), iterations ordered by their top
 PLL gain, candidates by gain within an iteration; ids without an iteration fall back to a plain gain sort.
 
+A **"View" codon viewer** per protein shows the optimized CDS as a codon grid (amino-acid letter + codon,
+wrapping), with the codons **swapped vs. the naive back-translation highlighted** — so you can see exactly
+which synonymous changes the optimizer made while the protein stays identical. This required the batch job to
+also log the naive CDS (`naive_cds` added to `01_run_codon_optimization.py` + the results schema + the
+`OptimizedProtein` API model); older runs without it show the optimized CDS un-highlighted with a note.
+
 ## Unreleased — CodonFM Variant Scoring (Genomics) app UI
 
 Adds the **Variant Scoring** tab to the Genomics module: a form (optional input variants table / output

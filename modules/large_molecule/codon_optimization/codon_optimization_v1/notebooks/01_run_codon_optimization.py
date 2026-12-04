@@ -157,6 +157,7 @@ try:
                 "seq_likelihood_naive": round(seq_likelihood(naive, n), 4),
                 "seq_likelihood_optimized": round(seq_likelihood(cur, n), 4),
                 "gc_naive": gc(naive), "gc_optimized": gc(cur),
+                "naive_cds": "".join(tok.decoder[i] for i in naive),
                 "optimized_cds": "".join(tok.decoder[i] for i in cur),
             }
 

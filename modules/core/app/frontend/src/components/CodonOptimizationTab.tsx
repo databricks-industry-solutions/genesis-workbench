@@ -44,6 +44,128 @@ function sortByBestIteration(list: OptimizedProtein[]): OptimizedProtein[] {
   return [...groups.values()].sort((a, b) => gainValue(b[0]) - gainValue(a[0])).flat()
 }
 
+// Standard genetic code (DNA) for the codon viewer's amino-acid labels.
+const DNA_CODON_TO_AA: Record<string, string> = {
+  TTT: 'F', TTC: 'F', TTA: 'L', TTG: 'L', CTT: 'L', CTC: 'L', CTA: 'L', CTG: 'L',
+  ATT: 'I', ATC: 'I', ATA: 'I', ATG: 'M', GTT: 'V', GTC: 'V', GTA: 'V', GTG: 'V',
+  TCT: 'S', TCC: 'S', TCA: 'S', TCG: 'S', CCT: 'P', CCC: 'P', CCA: 'P', CCG: 'P',
+  ACT: 'T', ACC: 'T', ACA: 'T', ACG: 'T', GCT: 'A', GCC: 'A', GCA: 'A', GCG: 'A',
+  TAT: 'Y', TAC: 'Y', TAA: '*', TAG: '*', CAT: 'H', CAC: 'H', CAA: 'Q', CAG: 'Q',
+  AAT: 'N', AAC: 'N', AAA: 'K', AAG: 'K', GAT: 'D', GAC: 'D', GAA: 'E', GAG: 'E',
+  TGT: 'C', TGC: 'C', TGA: '*', TGG: 'W', CGT: 'R', CGC: 'R', CGA: 'R', CGG: 'R',
+  AGT: 'S', AGC: 'S', AGA: 'R', AGG: 'R', GGT: 'G', GGC: 'G', GGA: 'G', GGG: 'G',
+}
+
+function aaOf(codon: string): string {
+  return DNA_CODON_TO_AA[codon.toUpperCase()] ?? 'X'
+}
+
+function splitCodons(cds: string): string[] {
+  const out: string[] = []
+  for (let i = 0; i + 3 <= cds.length; i += 3) out.push(cds.slice(i, i + 3))
+  return out
+}
+
+// Codon-level view of the optimized CDS, with codons swapped vs. the naive
+// back-translation highlighted in amber (the synonymous changes the optimizer
+// made; the protein is unchanged).
+function CodonViewer({ protein, onClose }: { protein: OptimizedProtein; onClose: () => void }) {
+  const opt = (protein.optimized_cds ?? '').toUpperCase()
+  const naive = (protein.naive_cds ?? '').toUpperCase()
+  const optCodons = splitCodons(opt)
+  const naiveCodons = naive ? splitCodons(naive) : []
+  const hasDiff = naiveCodons.length === optCodons.length && naiveCodons.length > 0
+  const changed = hasDiff ? optCodons.filter((c, i) => c !== naiveCodons[i]).length : null
+
+  return (
+    <div className="rounded-md border border-border bg-card p-3">
+      <div className="mb-2 flex items-center justify-between">
+        <div className="text-[11px]">
+          <span className="font-medium uppercase tracking-wide text-muted-foreground">
+            Designed CDS
+          </span>{' '}
+          · <code className="font-mono">{protein.id}</code> · {optCodons.length} codons
+          {changed != null && (
+            <>
+              {' '}·{' '}
+              <span className="font-medium text-[#b45309] dark:text-[#f59e0b]">
+                {changed} swapped vs naive
+              </span>{' '}
+              · protein identical
+            </>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+        >
+          Close
+        </button>
+      </div>
+
+      {!hasDiff && (
+        <div className="mb-2 text-[10px] text-muted-foreground">
+          Swapped-codon highlighting appears for runs from the updated job; showing the optimized CDS.
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-1">
+        {optCodons.map((c, i) => {
+          const isChanged = hasDiff && c !== naiveCodons[i]
+          return (
+            <div
+              key={i}
+              title={
+                isChanged
+                  ? `codon ${i + 1}: ${naiveCodons[i]} → ${c} (${aaOf(c)}, synonymous)`
+                  : `codon ${i + 1}: ${c} (${aaOf(c)})`
+              }
+              className={cn(
+                'flex flex-col items-center rounded px-1 py-0.5 leading-tight',
+                isChanged
+                  ? 'bg-[#d97706]/20 ring-1 ring-[#d97706]/50'
+                  : 'bg-muted/40',
+              )}
+            >
+              <span
+                className={cn(
+                  'text-[10px] font-semibold',
+                  isChanged ? 'text-[#b45309] dark:text-[#f59e0b]' : 'text-muted-foreground',
+                )}
+              >
+                {aaOf(c)}
+              </span>
+              <span
+                className={cn(
+                  'font-mono text-[10px]',
+                  isChanged ? 'text-[#b45309] dark:text-[#f59e0b]' : '',
+                )}
+              >
+                {c}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="mt-2 flex items-center gap-3 text-[10px] text-muted-foreground">
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block h-2 w-2 rounded-sm bg-[#d97706]/40 ring-1 ring-[#d97706]/50" />
+          swapped vs naive (synonymous)
+        </span>
+        <button
+          type="button"
+          onClick={() => copy(opt)}
+          className="rounded border border-border px-1.5 py-0.5 hover:bg-muted"
+        >
+          Copy CDS
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function ts(): string {
   const d = new Date()
   return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`
@@ -326,6 +448,7 @@ function OptimizedResultsBody({ run }: { run: DBRunRow }) {
     queryFn: () => api.codonOptimizationResults(run.run_id),
     staleTime: 60_000,
   })
+  const [seqId, setSeqId] = useState<string | null>(null)
 
   const cols = useMemo<ColumnDef<OptimizedProtein, unknown>[]>(
     () => [
@@ -389,6 +512,12 @@ function OptimizedResultsBody({ run }: { run: DBRunRow }) {
           return (
             <div className="flex items-center gap-2">
               <span className="text-[10px] text-muted-foreground">{r.optimized_cds.length} nt</span>
+              <button
+                onClick={() => setSeqId((cur) => (cur === r.id ? null : r.id))}
+                className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+              >
+                View
+              </button>
               <button
                 onClick={() => copy(r.optimized_cds as string)}
                 className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-muted"
@@ -573,6 +702,11 @@ function OptimizedResultsBody({ run }: { run: DBRunRow }) {
       )}
 
       <DataTable columns={cols} data={orderedRows} />
+
+      {(() => {
+        const sel = seqId ? rows.find((r) => r.id === seqId && r.optimized_cds) : undefined
+        return sel ? <CodonViewer protein={sel} onClose={() => setSeqId(null)} /> : null
+      })()}
 
       {failed.length > 0 && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-[11px] text-destructive">

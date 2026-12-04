@@ -1124,6 +1124,7 @@ class OptimizedProtein(BaseModel):
     seq_likelihood_optimized: Optional[float] = None
     gc_naive: Optional[float] = None
     gc_optimized: Optional[float] = None
+    naive_cds: Optional[str] = None
     optimized_cds: Optional[str] = None
     error: Optional[str] = None
 
@@ -1171,6 +1172,7 @@ def codon_optimization_results(
                 seq_likelihood_optimized=_f(r.get("seq_likelihood_optimized")),
                 gc_naive=_f(r.get("gc_naive")),
                 gc_optimized=_f(r.get("gc_optimized")),
+                naive_cds=_s(r.get("naive_cds")),
                 optimized_cds=_s(r.get("optimized_cds")),
                 error=_s(r.get("error")),
             )
