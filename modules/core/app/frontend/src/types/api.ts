@@ -1033,6 +1033,32 @@ export type VariantAnnotationDashboardResponse = {
   run_name: string | null
 }
 
+// Variant Scoring (CodonFM-CDWT) — POST /api/genomics/variant_scoring/start
+export type VariantScoringStartRequest = {
+  // Blank input_table → the job scores its built-in demo variants (BRAF/EGFR).
+  input_table: string
+  output_table: string
+  mlflow_experiment: string
+  mlflow_run_name: string
+}
+
+export type ScoredVariant = {
+  id: string
+  gene: string | null
+  transcript: string | null
+  strand: string | null
+  ref_codon: string | null
+  alt_codon: string | null
+  codonfm_llr: number | null
+  ref_ll: number | null
+  alt_ll: number | null
+}
+
+export type VariantScoringResultsResponse = {
+  variants: ScoredVariant[]
+  total: number
+}
+
 export type GenomicsDefaultsResponse = {
   variant_calling: {
     fastq_r1: string

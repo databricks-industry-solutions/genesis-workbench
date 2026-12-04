@@ -51,25 +51,30 @@ _FEATURE_TO_JOB_SETTING: dict[str, str] = {
     "gwas": "gwas_analysis_job_id",
     "vcf_ingestion": "vcf_ingestion_job_id",
     "variant_annotation": "variant_annotation_job_id",
+    "variant_scoring": "run_variant_scoring_job_id",
 }
 
 
-_IN_PROGRESS = {"started", "phenotype_prepared"}
+_IN_PROGRESS = {"started", "phenotype_prepared", "loading_model", "scoring"}
 _COMPLETE = {
     "alignment_complete",
     "gwas_complete",
     "ingestion_complete",
     "annotation_complete",
+    "complete",
 }
 _FAILED = {"failed"}
 
 _PROGRESS_MAP = {
     "started": "🟩⬜⬜",
     "phenotype_prepared": "🟩🟩⬜",
+    "loading_model": "🟩🟩⬜",
+    "scoring": "🟩🟩⬜",
     "alignment_complete": "🟩🟩🟩",
     "gwas_complete": "🟩🟩🟩",
     "ingestion_complete": "🟩🟩🟩",
     "annotation_complete": "🟩🟩🟩",
+    "complete": "🟩🟩🟩",
     "failed": "🟥",
 }
 
@@ -505,6 +510,81 @@ def pull_annotation_results(run_id: str, run_name: str = "") -> pd.DataFrame:
         f"array_join(clinical_significance, ', ') as clinical_significance, "
         f"array_join(disease_name, ', ') as disease_name "
         f"FROM {table} ORDER BY gene, position"
+    )
+    return execute_select_query(query)
+
+
+# ─── Variant Scoring (CodonFM-CDWT) ────────────────────────────────────────
+
+
+def start_variant_scoring(
+    user_info: UserInfo,
+    input_table: str,
+    output_table: str,
+    mlflow_experiment_name: str,
+    mlflow_run_name: str,
+) -> int:
+    """Dispatch the CodonFM variant-scoring job. `input_table` may be blank —
+    the orchestrator then scores its built-in demo set (BRAF/EGFR)."""
+    experiment = set_mlflow_experiment(
+        experiment_tag=mlflow_experiment_name,
+        user_email=user_info.user_email,
+        host=None,
+        token=None,
+    )
+    with mlflow.start_run(
+        run_name=mlflow_run_name, experiment_id=experiment.experiment_id
+    ) as run:
+        mlflow_run_id = run.info.run_id
+        mlflow.log_param("input_table", input_table)
+        if output_table:
+            mlflow.log_param("output_table", output_table)
+        job_run_id = execute_workflow(
+            job_id=get_job_id("run_variant_scoring_job_id"),
+            params={
+                "input_table": input_table,
+                "output_table": output_table,
+                "run_id": mlflow_run_id,
+                "user_email": user_info.user_email,
+            },
+        )
+        mlflow.set_tag("origin", "genesis_workbench")
+        mlflow.set_tag("feature", "variant_scoring")
+        mlflow.set_tag("run_name", mlflow_run_name)
+        mlflow.set_tag("created_by", user_info.user_email)
+        mlflow.set_tag("job_run_id", job_run_id)
+        mlflow.set_tag("job_status", "started")
+    return int(job_run_id)
+
+
+def search_variant_scoring(user_email: str, by: str, text: str) -> list[DBRun]:
+    return _search("variant_scoring", user_email, by, text, "params.input_table")
+
+
+def pull_variant_scoring_results(run_id: str) -> pd.DataFrame:
+    """Scored variants for the View dialog, ranked by CodonFM LLR (desc). The
+    orchestrator records the destination table in the `output_table` tag;
+    fall back to the default results table for older runs. Numeric columns are
+    CAST from the string-typed Delta table; error rows sort last (NULL LLR)."""
+    catalog = os.environ["CORE_CATALOG_NAME"]
+    schema = os.environ["CORE_SCHEMA_NAME"]
+    mlflow.set_registry_uri("databricks-uc")
+    mlflow.set_tracking_uri("databricks")
+    run = mlflow.get_run(run_id)
+    table = run.data.tags.get("output_table") or run.data.params.get("output_table")
+    if not table:
+        table = f"{catalog}.{schema}.variant_scoring_results"
+    # The Delta table is string-typed; map non-numeric sentinels ('nan'/'none'/'')
+    # to NULL before casting so unresolved/error rows sort LAST, not first (a bare
+    # CAST('nan' AS DOUBLE) yields NaN, which Spark treats as the greatest value).
+    _num = lambda c: (
+        f"CASE WHEN lower({c}) IN ('nan','none','') THEN NULL ELSE CAST({c} AS DOUBLE) END"
+    )
+    query = (
+        f"SELECT id, gene, transcript, strand, ref_codon, alt_codon, "
+        f"{_num('codonfm_llr')} AS codonfm_llr, "
+        f"{_num('ref_ll')} AS ref_ll, {_num('alt_ll')} AS alt_ll "
+        f"FROM {table} ORDER BY codonfm_llr DESC NULLS LAST"
     )
     return execute_select_query(query)
 

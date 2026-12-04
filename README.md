@@ -89,7 +89,7 @@ Variant analysis at population scale. Call germline variants from FASTQ files wi
 
 **Components:** NVIDIA Parabricks variant calling, Glow GWAS, Spark VCF→Delta ingestion, ClinVar annotation
 
-📖 [Variant Calling](modules/core/app/backend/documentation/variant_calling.md) · [VCF Ingestion](modules/core/app/backend/documentation/vcf_ingestion.md) · [GWAS Analysis](modules/core/app/backend/documentation/gwas_analysis.md) · [Variant Annotation](modules/core/app/backend/documentation/variant_annotation.md)
+📖 [Variant Calling](modules/core/app/backend/documentation/variant_calling.md) · [VCF Ingestion](modules/core/app/backend/documentation/vcf_ingestion.md) · [GWAS Analysis](modules/core/app/backend/documentation/gwas_analysis.md) · [Variant Annotation](modules/core/app/backend/documentation/variant_annotation.md) · [Variant Scoring](modules/core/app/backend/documentation/variant_scoring.md)
 
 ### NVIDIA BioNeMo
 NVIDIA's generative AI framework for digital biology. The optional BioNeMo module ships container definitions and workflows that expose pre-trained BioNeMo models, starting with ESM-2 fine-tuning and inference. It also hosts the **KERMT** fine-tune workflow (Kinetic GROVER Multi-Task — a small-molecule ADMET GNN), whose served endpoint is compared side-by-side with ChemProp in the Small Molecule ADMET tab. Containers are optimized for NVIDIA hardware and integrated into Genesis Workbench's job system, MLflow registry, and model-serving infrastructure.

@@ -68,6 +68,8 @@ import type {
   VariantAnnotationDashboardResponse,
   VariantAnnotationResultsResponse,
   VariantAnnotationStartRequest,
+  VariantScoringResultsResponse,
+  VariantScoringStartRequest,
   VariantCallingPickerResponse,
   VariantCallingStartRequest,
   VcfIngestionPickerResponse,
@@ -568,6 +570,20 @@ export const api = {
   variantAnnotationDashboard: (run_name?: string) =>
     request<VariantAnnotationDashboardResponse>(
       `/api/genomics/variant_annotation/dashboard${run_name ? `?run_name=${encodeURIComponent(run_name)}` : ''}`,
+    ),
+
+  variantScoringStart: (body: VariantScoringStartRequest) =>
+    request<JobDispatchResponse>('/api/genomics/variant_scoring/start', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  variantScoringSearch: (by: 'run_name' | 'experiment_name', text: string) =>
+    request<DBSearchResponse>(
+      `/api/genomics/variant_scoring/search?by=${by}&text=${encodeURIComponent(text)}`,
+    ),
+  variantScoringResults: (run_id: string) =>
+    request<VariantScoringResultsResponse>(
+      `/api/genomics/variant_scoring/results?run_id=${encodeURIComponent(run_id)}`,
     ),
 
   diseaseBiologyRunDetails: (run_id: string) =>

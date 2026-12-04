@@ -11,6 +11,7 @@
 - [GWAS Analysis](gwas_analysis.md) — Genome-wide association testing between genetic variants and phenotypes using Glow
 - [VCF Ingestion](vcf_ingestion.md) — Convert VCF files to Delta tables for querying and analysis
 - [Variant Annotation](variant_annotation.md) — Annotate variants with ClinVar clinical significance data
+- [Variant Scoring](variant_scoring.md) — Rank coding variants by CodonFM (Encodon-5B-CDWT) predicted impact (ref/alt codon log-likelihood ratio); complements ClinVar annotation for novel/VUS/synonymous variants
 
 ## Large Molecule
 

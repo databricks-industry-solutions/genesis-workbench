@@ -1,5 +1,16 @@
 # Genesis Workbench — Changelog
 
+## Unreleased — CodonFM Variant Scoring (Genomics) app UI
+
+Adds the **Variant Scoring** tab to the Genomics module: a form (optional input variants table / output
+table + MLflow tracking) that dispatches the `run_variant_scoring` batch job, a *Search Past Runs* section
+(shared `RunSearchSection`), and a result dialog showing coding variants ranked by CodonFM (Encodon-5B-CDWT)
+masked ref/alt codon **log-likelihood ratio**. Complements Variant Annotation by surfacing novel / VUS /
+synonymous coding variants that ClinVar lookup can't call. Follows the batch-workflow pattern end-to-end
+(dispatcher pre-creates the MLflow run; `job_status` drives the progress column; `output_table` tag locates
+the results). Backend: `/api/genomics/variant_scoring/{start,search,results}` +
+`start_variant_scoring`/`search_variant_scoring`/`pull_variant_scoring_results`. No serving endpoint (batch).
+
 ## v3.1.0 (2026-10-27) — Dependency pinning & cross-cloud portability hardening
 
 Pins every `pip install` across the repo to reproducible versions and fixes the portability gaps
