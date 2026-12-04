@@ -16,6 +16,34 @@ const COLOR_NAIVE = '#d97706'
 const COLOR_OPT = '#3b82f6'
 const COLOR_LINK = '#9ca3af'
 
+// Designed-protein ids from the reward-weighted design loops carry their
+// iteration (e.g. "iter3_cand1"). sortByBestIteration groups candidates by
+// iteration, orders the iterations by their top PLL gain (best-scoring
+// iteration first), and sorts candidates by gain within each iteration. Ids
+// without an iteration (demo / user-supplied) each form their own group, so
+// this degrades to a plain gain sort.
+function iterationOf(id: string): number | null {
+  const m = /iter(\d+)/i.exec(id)
+  return m ? Number(m[1]) : null
+}
+
+function gainValue(r: OptimizedProtein): number {
+  return r.pll_gain == null ? Number.NEGATIVE_INFINITY : r.pll_gain
+}
+
+function sortByBestIteration(list: OptimizedProtein[]): OptimizedProtein[] {
+  const groups = new Map<string, OptimizedProtein[]>()
+  list.forEach((r) => {
+    const it = iterationOf(r.id)
+    const key = it == null ? `solo:${r.id}` : `iter:${it}`
+    const g = groups.get(key)
+    if (g) g.push(r)
+    else groups.set(key, [r])
+  })
+  for (const g of groups.values()) g.sort((a, b) => gainValue(b) - gainValue(a))
+  return [...groups.values()].sort((a, b) => gainValue(b[0]) - gainValue(a[0])).flat()
+}
+
 function ts(): string {
   const d = new Date()
   return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`
@@ -401,11 +429,17 @@ function OptimizedResultsBody({ run }: { run: DBRunRow }) {
   const rows = results.data.proteins
   const ok = rows.filter((r) => !r.error)
   const failed = rows.filter((r) => r.error)
-  const best = ok[0]
+  // Best-scoring iteration first: group by design iteration, order iterations by
+  // their top PLL gain, candidates by gain within an iteration.
+  const orderedOk = sortByBestIteration(ok)
+  const orderedRows = sortByBestIteration(rows)
+  const best = orderedOk[0]
 
-  // Dumbbell: PLL naive → optimized per protein, ranked by gain (top 25),
-  // reversed so the biggest gain sits at the top of the plot.
-  const plotRows = ok.filter((r) => r.pll_naive != null && r.pll_optimized != null).slice(0, 25)
+  // Dumbbell: PLL naive → optimized per protein (best-iteration order, top 25),
+  // reversed so the top of the plot is the best candidate of the best iteration.
+  const plotRows = orderedOk
+    .filter((r) => r.pll_naive != null && r.pll_optimized != null)
+    .slice(0, 25)
   const chartRows = [...plotRows].reverse()
   const ids = chartRows.map((r) => r.id)
   const naiveX = chartRows.map((r) => r.pll_naive as number)
@@ -481,7 +515,7 @@ function OptimizedResultsBody({ run }: { run: DBRunRow }) {
       {chartRows.length > 0 && (
         <div className="rounded-md border border-border bg-card p-3">
           <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Masked PLL: naive → optimized{plotRows.length > 1 ? ' · ranked by gain' : ''}
+            Masked PLL: naive → optimized{plotRows.length > 1 ? ' · best iteration first' : ''}
           </div>
           <Plot
             data={[
@@ -538,7 +572,7 @@ function OptimizedResultsBody({ run }: { run: DBRunRow }) {
         </div>
       )}
 
-      <DataTable columns={cols} data={rows} />
+      <DataTable columns={cols} data={orderedRows} />
 
       {failed.length > 0 && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-[11px] text-destructive">

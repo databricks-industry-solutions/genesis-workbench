@@ -24,9 +24,11 @@ input — so a designed protein flows straight into a make-able gene. New backen
 table).
 
 The result dialog gets a visual: the 4 stat tiles plus a **dumbbell chart** of masked PLL *naive → optimized*
-per protein (ranked by gain) — amber = naive, blue = optimized, higher PLL = more expressible, so each design
-visibly moves right by its gain (CVD-validated pair, light+dark, theme-aware PlotlyChart). The table's PLL
-column now shows `naive → optimized (+gain)`.
+per protein — amber = naive, blue = optimized, higher PLL = more expressible, so each design visibly moves
+right by its gain (CVD-validated pair, light+dark, theme-aware PlotlyChart). The table's PLL column shows
+`naive → optimized (+gain)`. Results (chart + table) are ordered **best-scoring iteration first** — candidates
+are grouped by their design iteration (parsed from ids like `iter3_cand1`), iterations ordered by their top
+PLL gain, candidates by gain within an iteration; ids without an iteration fall back to a plain gain sort.
 
 ## Unreleased — CodonFM Variant Scoring (Genomics) app UI
 
