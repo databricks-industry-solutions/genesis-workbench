@@ -14,6 +14,15 @@ drives the progress column; `output_table` tag locates the results). Backend:
 (`start_codon_optimization`/`search_codon_optimization`/`pull_codon_optimization_results`). No serving
 endpoint (batch).
 
+Also adds a **"Optimize a designed protein from a prior run"** picker (Workbench output→input): a source
+toggle (Antibody Design ↔ Guided Enzyme Optimization) + run dropdown that reads the picked run's designed
+sequences (reward-ranked `results/reward_trajectory.csv` → `candidate_id` + `designed_sequence`, the same
+sequences the result viewer shows) and materializes them into a `{id, protein_sequence}` table that fills the
+input — so a designed protein flows straight into a make-able gene. New backend
+`GET /api/large_molecule/codon_optimization/design_runs` + `POST .../materialize`
+(`list_design_runs`/`load_designed_sequences`/`materialize_design_run`); orchestrator unchanged (still reads a
+table).
+
 ## Unreleased — CodonFM Variant Scoring (Genomics) app UI
 
 Adds the **Variant Scoring** tab to the Genomics module: a form (optional input variants table / output

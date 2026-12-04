@@ -54,6 +54,9 @@ import type {
   VaccineTopKResponse,
   VaccineColorRequest,
   VaccineColorResponse,
+  CodonDesignRunsResponse,
+  CodonDesignSource,
+  CodonMaterializeResponse,
   CodonOptimizationResultsResponse,
   CodonOptimizationStartRequest,
   EnzymeDefaultsResponse,
@@ -473,6 +476,15 @@ export const api = {
     request<CodonOptimizationResultsResponse>(
       `/api/large_molecule/codon_optimization/results?run_id=${encodeURIComponent(run_id)}`,
     ),
+  codonOptimizationDesignRuns: (source: CodonDesignSource) =>
+    request<CodonDesignRunsResponse>(
+      `/api/large_molecule/codon_optimization/design_runs?source=${source}`,
+    ),
+  codonOptimizationMaterialize: (source: CodonDesignSource, run_id: string) =>
+    request<CodonMaterializeResponse>('/api/large_molecule/codon_optimization/materialize', {
+      method: 'POST',
+      body: JSON.stringify({ source, run_id }),
+    }),
 
   // Antibody Design (VHH) — RFD4-Proteina in-process reward-weighted loop
   antibodyDesignDefaults: () =>

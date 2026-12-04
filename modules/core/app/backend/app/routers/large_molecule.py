@@ -1176,3 +1176,74 @@ def codon_optimization_results(
             )
         )
     return CodonOptimizationResultsResponse(proteins=proteins, total=len(proteins))
+
+
+# ─── Codon Optimization "pick a prior design run" (Workbench output→input) ──
+# Pull designed protein sequences from a completed Antibody Design / Enzyme
+# Optimization run and materialize them into a {id, protein_sequence} table that
+# becomes codon-optimization's input_table — the same designed sequences the
+# result viewer shows.
+
+
+class CodonDesignRunRow(BaseModel):
+    run_id: str
+    run_name: str
+    experiment_name: str
+    start_time_ms: Optional[int] = None
+
+
+class CodonDesignRunsResponse(BaseModel):
+    runs: list[CodonDesignRunRow]
+
+
+@router.get("/codon_optimization/design_runs", response_model=CodonDesignRunsResponse)
+def codon_optimization_design_runs(
+    user: CurrentUserDep,
+    source: str = Query(..., pattern=r"^(antibody|enzyme)$"),
+) -> CodonDesignRunsResponse:
+    if not user.email:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "User email missing from headers")
+    return CodonDesignRunsResponse(
+        runs=[
+            CodonDesignRunRow(**r)
+            for r in codon_pipeline.list_design_runs(source, user.email)
+        ]
+    )
+
+
+class CodonMaterializeRequest(BaseModel):
+    source: str = Field(..., pattern=r"^(antibody|enzyme)$")
+    run_id: str = Field(..., min_length=1)
+
+
+class CodonDesignProtein(BaseModel):
+    id: str
+    protein_sequence: str
+
+
+class CodonMaterializeResponse(BaseModel):
+    table: str
+    n: int
+    proteins: list[CodonDesignProtein]
+
+
+@router.post("/codon_optimization/materialize", response_model=CodonMaterializeResponse)
+def codon_optimization_materialize(
+    payload: CodonMaterializeRequest, user: CurrentUserDep
+) -> CodonMaterializeResponse:
+    """Read the picked design run's designed sequences and write them to a
+    {id, protein_sequence} input table; returns the table name for the form."""
+    if not user.email:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "User email missing from headers")
+    try:
+        res = codon_pipeline.materialize_design_run(payload.source, payload.run_id)
+    except Exception as e:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            f"Failed to load designed sequences from the run: {e}",
+        )
+    return CodonMaterializeResponse(
+        table=res["table"],
+        n=res["n"],
+        proteins=[CodonDesignProtein(**p) for p in res["proteins"]],
+    )

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
 from dataclasses import dataclass
 
 import mlflow
@@ -22,7 +23,11 @@ from genesis_workbench.models import set_mlflow_experiment
 from genesis_workbench.workbench import UserInfo, execute_workflow
 
 from app.services.databricks_links import job_run_url
-from app.services.workbench import execute_select_query, get_job_id
+from app.services.workbench import (
+    execute_non_select_query,
+    execute_select_query,
+    get_job_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -246,3 +251,118 @@ def pull_codon_optimization_results(run_id: str) -> pd.DataFrame:
     order = "ORDER BY pll_gain DESC NULLS LAST" if (not present or "pll_gain" in present) else ""
     query = f"SELECT {', '.join(selects)} FROM {table} {order}".strip()
     return execute_select_query(query)
+
+
+# ─── "Pick a prior design run" → input table (Workbench output→input) ────────
+# Antibody Design and Guided Enzyme Optimization both log a reward-ranked
+# `results/reward_trajectory.csv` (candidate_id + designed_sequence + a
+# composite_reward) — the same designed sequences the result viewer renders. We
+# read that, take the best distinct candidates, and materialize a
+# `{id, protein_sequence}` table that becomes codon-optimization's input_table.
+# Keeps the orchestrator contract unchanged (it still reads a table).
+
+# Feature tag per source (matches each flow's MLflow run tags).
+_DESIGN_FEATURE = {"antibody": "antibody_design", "enzyme": "enzyme_optimization"}
+# Cap how many designed candidates one pick pulls in (the user can re-pick a
+# different run; most runs surface a small top-K anyway).
+_MAX_DESIGN_SEQS = 25
+
+
+def list_design_runs(source: str, user_email: str) -> list[dict]:
+    """Completed (`job_status='complete'`) Antibody Design / Enzyme Optimization
+    runs for the requesting user — the codon-optimization input picker."""
+    feature = _DESIGN_FEATURE.get(source)
+    if not feature:
+        return []
+    exp_map = _experiment_map()
+    if not exp_map:
+        return []
+    runs = mlflow.search_runs(
+        filter_string=(
+            f"tags.feature='{feature}' AND "
+            "tags.job_status='complete' AND "
+            f"tags.created_by='{user_email}' AND "
+            "tags.origin='genesis_workbench'"
+        ),
+        experiment_ids=list(exp_map.keys()),
+    )
+    if runs.empty:
+        return []
+    runs["experiment_name"] = runs["experiment_id"].map(exp_map)
+    return [
+        {
+            "run_id": str(r.get("run_id", "")),
+            "run_name": str(r.get("tags.mlflow.runName", "") or ""),
+            "experiment_name": str(r.get("experiment_name", "") or ""),
+            "start_time_ms": _start_time_ms(r.get("start_time")),
+        }
+        for _, r in runs.iterrows()
+    ]
+
+
+def _load_trajectory_csv(run_id: str) -> pd.DataFrame:
+    """Download a design run's `results/reward_trajectory.csv` (logged by both
+    the antibody and enzyme orchestrators). Empty frame if absent."""
+    mlflow.set_registry_uri("databricks-uc")
+    mlflow.set_tracking_uri("databricks")
+    client = mlflow.tracking.MlflowClient()
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            local = client.download_artifacts(
+                run_id, "results/reward_trajectory.csv", dst_path=tmp
+            )
+            return pd.read_csv(local)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("No reward_trajectory.csv for run %s: %s", run_id, e)
+            return pd.DataFrame()
+
+
+def load_designed_sequences(source: str, run_id: str) -> list[dict]:
+    """Best distinct designed protein sequences from a design run, reward-ranked,
+    as `[{"id": candidate_id, "protein_sequence": designed_sequence}]`."""
+    df = _load_trajectory_csv(run_id)
+    if df.empty or "candidate_id" not in df.columns or "designed_sequence" not in df.columns:
+        return []
+    if "composite_reward" in df.columns:
+        df = df.sort_values("composite_reward", ascending=False)
+    out: list[dict] = []
+    seen: set[str] = set()
+    for _, r in df.iterrows():
+        cid = str(r.get("candidate_id", "")).strip()
+        seq = str(r.get("designed_sequence", "")).strip().upper()
+        if not cid or not seq or seq == "NAN" or cid in seen:
+            continue
+        seen.add(cid)
+        out.append({"id": cid, "protein_sequence": seq})
+        if len(out) >= _MAX_DESIGN_SEQS:
+            break
+    return out
+
+
+def materialize_design_run(source: str, run_id: str) -> dict:
+    """Read a design run's best designed sequences and write them to a
+    `{id, protein_sequence}` UC table (deterministic name, CREATE OR REPLACE) so
+    the picker can set it as codon-optimization's input_table. Returns
+    `{table, n, proteins}`."""
+    proteins = load_designed_sequences(source, run_id)
+    if not proteins:
+        raise ValueError(
+            "No designed sequences found in this run's results "
+            "(expected results/reward_trajectory.csv with candidate_id + designed_sequence)."
+        )
+    catalog = os.environ["CORE_CATALOG_NAME"]
+    schema = os.environ["CORE_SCHEMA_NAME"]
+    safe = "".join(c for c in str(run_id) if c.isalnum())[:12]
+    table = f"{catalog}.{schema}.codon_opt_input_{source}_{safe}"
+
+    def _esc(s: str) -> str:
+        return str(s).replace("'", "''")
+
+    values = ", ".join(
+        f"('{_esc(p['id'])}', '{_esc(p['protein_sequence'])}')" for p in proteins
+    )
+    execute_non_select_query(
+        f"CREATE OR REPLACE TABLE {table} AS "
+        f"SELECT * FROM (VALUES {values}) AS t(id, protein_sequence)"
+    )
+    return {"table": table, "n": len(proteins), "proteins": proteins}

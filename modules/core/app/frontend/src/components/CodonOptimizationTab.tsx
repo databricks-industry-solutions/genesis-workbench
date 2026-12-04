@@ -5,7 +5,8 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
 import { RunSearchSection } from '@/components/RunSearchSection'
-import type { DBRunRow, OptimizedProtein } from '@/types/api'
+import type { CodonDesignSource, DBRunRow, OptimizedProtein } from '@/types/api'
+import { cn } from '@/lib/utils'
 
 function ts(): string {
   const d = new Date()
@@ -24,6 +25,32 @@ export function CodonOptimizationTab() {
   const [host, setHost] = useState('mammalian')
   const [experiment, setExperiment] = useState('gwb_codon_optimization')
   const [runName, setRunName] = useState(`codon_optimization_${ts()}`)
+
+  // "Pick a prior design run" (Workbench output→input): pull the designed
+  // protein sequences from a completed Antibody Design / Enzyme Optimization run
+  // into a {id, protein_sequence} table, then optimize them.
+  const [pickerSource, setPickerSource] = useState<CodonDesignSource>('antibody')
+  const [selectedRun, setSelectedRun] = useState('')
+  const designRuns = useQuery({
+    queryKey: ['large_molecule', 'codon_design_runs', pickerSource],
+    queryFn: () => api.codonOptimizationDesignRuns(pickerSource),
+    staleTime: 60_000,
+  })
+  const runs = designRuns.data?.runs ?? []
+  const materialize = useMutation({
+    mutationFn: ({ source, runId }: { source: CodonDesignSource; runId: string }) =>
+      api.codonOptimizationMaterialize(source, runId),
+    onSuccess: (res) => setInputTable(res.table),
+  })
+  const pickRun = (runId: string) => {
+    setSelectedRun(runId)
+    if (runId) materialize.mutate({ source: pickerSource, runId })
+  }
+  const switchSource = (s: CodonDesignSource) => {
+    setPickerSource(s)
+    setSelectedRun('')
+    materialize.reset()
+  }
 
   const [searchToken, setSearchToken] = useState(0)
   const start = useMutation({
@@ -53,6 +80,73 @@ export function CodonOptimizationTab() {
           <em>while preserving the protein exactly</em>. Bridges protein design → a make-able gene for
           cell-based expression. Leave the input table blank to optimize a built-in demo VHH.
         </p>
+      </div>
+
+      <div className="rounded-md border border-border bg-card p-3 text-xs">
+        <div className="mb-2 font-medium uppercase tracking-wide text-muted-foreground">
+          Optimize a designed protein from a prior run
+        </div>
+        <div className="mb-2 flex gap-1">
+          {(
+            [
+              ['antibody', 'Antibody Design'],
+              ['enzyme', 'Guided Enzyme Optimization'],
+            ] as [CodonDesignSource, string][]
+          ).map(([s, label]) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => switchSource(s)}
+              className={cn(
+                'rounded-full border px-3 py-1',
+                s === pickerSource
+                  ? 'border-primary bg-primary/10 text-primary'
+                  : 'border-border text-muted-foreground hover:bg-accent',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <select
+          value={selectedRun}
+          onChange={(e) => pickRun(e.target.value)}
+          disabled={materialize.isPending}
+          className="w-full max-w-xl rounded-md border border-border bg-background px-3 py-2 text-sm disabled:opacity-50"
+        >
+          <option value="">
+            {designRuns.isLoading
+              ? 'Loading runs…'
+              : runs.length
+                ? '— pick a run —'
+                : 'No completed runs for this source'}
+          </option>
+          {runs.map((r) => (
+            <option key={r.run_id} value={r.run_id}>
+              {r.run_name} · {r.experiment_name}
+            </option>
+          ))}
+        </select>
+        {materialize.isPending && (
+          <span className="mt-1 block text-[10px] text-muted-foreground">
+            Reading designed sequences…
+          </span>
+        )}
+        {materialize.data && (
+          <span className="mt-1 block text-[10px] text-success">
+            ✓ Loaded {materialize.data.n} designed sequence
+            {materialize.data.n === 1 ? '' : 's'} → <code>{materialize.data.table}</code>
+          </span>
+        )}
+        {materialize.error && (
+          <span className="mt-1 block text-[10px] text-destructive">
+            {String(materialize.error)}
+          </span>
+        )}
+        <span className="mt-1 block text-[10px] text-muted-foreground">
+          Materializes the run&apos;s best designed proteins into a table and fills the input below.
+          Edit or clear it to optimize something else.
+        </span>
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

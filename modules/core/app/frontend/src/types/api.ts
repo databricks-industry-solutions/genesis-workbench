@@ -787,6 +787,25 @@ export type CodonOptimizationResultsResponse = {
   total: number
 }
 
+export type CodonDesignSource = 'antibody' | 'enzyme'
+
+export type CodonDesignRunRow = {
+  run_id: string
+  run_name: string
+  experiment_name: string
+  start_time_ms?: number | null
+}
+
+export type CodonDesignRunsResponse = { runs: CodonDesignRunRow[] }
+
+export type CodonDesignProtein = { id: string; protein_sequence: string }
+
+export type CodonMaterializeResponse = {
+  table: string
+  n: number
+  proteins: CodonDesignProtein[]
+}
+
 // ─── Antibody Design (VHH) ──────────────────────────────────────────────────
 
 export type AntibodyRefRow = { sequence: string }
