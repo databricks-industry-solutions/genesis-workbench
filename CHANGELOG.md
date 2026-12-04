@@ -23,6 +23,11 @@ input — so a designed protein flows straight into a make-able gene. New backen
 (`list_design_runs`/`load_designed_sequences`/`materialize_design_run`); orchestrator unchanged (still reads a
 table).
 
+The result dialog gets a visual: the 4 stat tiles plus a **dumbbell chart** of masked PLL *naive → optimized*
+per protein (ranked by gain) — amber = naive, blue = optimized, higher PLL = more expressible, so each design
+visibly moves right by its gain (CVD-validated pair, light+dark, theme-aware PlotlyChart). The table's PLL
+column now shows `naive → optimized (+gain)`.
+
 ## Unreleased — CodonFM Variant Scoring (Genomics) app UI
 
 Adds the **Variant Scoring** tab to the Genomics module: a form (optional input variants table / output

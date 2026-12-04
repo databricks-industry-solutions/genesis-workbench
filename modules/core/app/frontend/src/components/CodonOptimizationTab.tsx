@@ -4,9 +4,17 @@ import type { ColumnDef } from '@tanstack/react-table'
 
 import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
+import { PlotlyChart as Plot } from '@/components/PlotlyChart'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import type { CodonDesignSource, DBRunRow, OptimizedProtein } from '@/types/api'
 import { cn } from '@/lib/utils'
+
+// Dumbbell colors (validated CVD-safe, light+dark): amber = naive (before),
+// blue = optimized (after). Higher PLL = more expressible → optimized sits to
+// the right. Neutral connector line.
+const COLOR_NAIVE = '#d97706'
+const COLOR_OPT = '#3b82f6'
+const COLOR_LINK = '#9ca3af'
 
 function ts(): string {
   const d = new Date()
@@ -323,12 +331,25 @@ function OptimizedResultsBody({ run }: { run: DBRunRow }) {
         },
       },
       {
-        id: 'pll_gain',
-        header: 'PLL gain',
+        id: 'pll',
+        header: 'PLL naive → optimized',
         accessorFn: (r) => r.pll_gain,
         cell: (c) => {
-          const v = c.row.original.pll_gain
-          return v == null ? '—' : (v >= 0 ? `+${v.toFixed(3)}` : v.toFixed(3))
+          const r = c.row.original
+          if (r.pll_naive == null && r.pll_optimized == null) return '—'
+          const g = r.pll_gain
+          return (
+            <span className="whitespace-nowrap tabular-nums">
+              <span className="font-mono">
+                {fmt(r.pll_naive, 1)} → {fmt(r.pll_optimized, 1)}
+              </span>
+              {g != null && (
+                <span className="ml-1.5 font-semibold text-[#1d4ed8] dark:text-[#60a5fa]">
+                  {g >= 0 ? `+${g.toFixed(2)}` : g.toFixed(2)}
+                </span>
+              )}
+            </span>
+          )
         },
       },
       {
@@ -382,6 +403,33 @@ function OptimizedResultsBody({ run }: { run: DBRunRow }) {
   const failed = rows.filter((r) => r.error)
   const best = ok[0]
 
+  // Dumbbell: PLL naive → optimized per protein, ranked by gain (top 25),
+  // reversed so the biggest gain sits at the top of the plot.
+  const plotRows = ok.filter((r) => r.pll_naive != null && r.pll_optimized != null).slice(0, 25)
+  const chartRows = [...plotRows].reverse()
+  const ids = chartRows.map((r) => r.id)
+  const naiveX = chartRows.map((r) => r.pll_naive as number)
+  const optX = chartRows.map((r) => r.pll_optimized as number)
+  const linkX: (number | null)[] = []
+  const linkY: (string | null)[] = []
+  chartRows.forEach((r) => {
+    linkX.push(r.pll_naive as number, r.pll_optimized as number, null)
+    linkY.push(r.id, r.id, null)
+  })
+  const gainTxt = chartRows.map((r) => (r.pll_gain == null ? '' : `+${r.pll_gain.toFixed(1)}`))
+  const hover = chartRows.map(
+    (r) =>
+      `<b>${r.id}</b><br>naive PLL ${fmt(r.pll_naive, 2)}<br>optimized PLL ${fmt(r.pll_optimized, 2)}<br>` +
+      `gain ${r.pll_gain == null ? '—' : (r.pll_gain >= 0 ? '+' : '') + r.pll_gain.toFixed(2)} · ` +
+      `${fmt(r.n_changed, 0)}/${fmt(r.n_codons, 0)} codons · GC ${fmt(r.gc_naive, 1)}→${fmt(r.gc_optimized, 1)}%<extra></extra>`,
+  )
+  const allPll = [...naiveX, ...optX]
+  const pMin = allPll.length ? Math.min(...allPll) : 0
+  const pMax = allPll.length ? Math.max(...allPll) : 1
+  const span = pMax - pMin || 1
+  const pad = Math.max(span * 0.08, 0.4)
+  const chartHeight = Math.max(150, chartRows.length * 36 + 70)
+
   return (
     <div className="space-y-3 text-xs">
       <div className="text-sm">
@@ -427,6 +475,66 @@ function OptimizedResultsBody({ run }: { run: DBRunRow }) {
               {fmt(best.gc_naive, 1)} → {fmt(best.gc_optimized, 1)}
             </div>
           </div>
+        </div>
+      )}
+
+      {chartRows.length > 0 && (
+        <div className="rounded-md border border-border bg-card p-3">
+          <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Masked PLL: naive → optimized{plotRows.length > 1 ? ' · ranked by gain' : ''}
+          </div>
+          <Plot
+            data={[
+              {
+                type: 'scatter',
+                mode: 'lines',
+                x: linkX,
+                y: linkY,
+                line: { color: COLOR_LINK, width: 2 },
+                hoverinfo: 'skip',
+                showlegend: false,
+              },
+              {
+                type: 'scatter',
+                mode: 'markers',
+                x: naiveX,
+                y: ids,
+                name: 'Naive',
+                marker: { color: COLOR_NAIVE, size: 11 },
+                hovertext: hover,
+                hoverinfo: 'text',
+              },
+              {
+                type: 'scatter',
+                mode: 'markers+text',
+                x: optX,
+                y: ids,
+                name: 'Optimized',
+                marker: { color: COLOR_OPT, size: 11 },
+                text: gainTxt,
+                textposition: 'middle right',
+                textfont: { size: 10 },
+                hovertext: hover,
+                hoverinfo: 'text',
+              },
+            ]}
+            layout={{
+              height: chartHeight,
+              margin: { l: 12, r: 64, t: 6, b: 40 },
+              font: { size: 11 },
+              xaxis: {
+                title: { text: 'Masked PLL  (higher = more expressible →)' },
+                range: [pMin - pad, pMax + span * 0.22 + pad],
+                zeroline: false,
+              },
+              yaxis: { type: 'category', automargin: true, ticksuffix: '  ' },
+              showlegend: true,
+              legend: { orientation: 'h', y: 1.12, x: 0 },
+            }}
+            config={{ displayModeBar: false, responsive: true }}
+            style={{ width: '100%', height: chartHeight }}
+            useResizeHandler
+          />
         </div>
       )}
 
