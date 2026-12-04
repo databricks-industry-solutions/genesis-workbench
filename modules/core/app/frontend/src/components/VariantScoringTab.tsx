@@ -4,11 +4,54 @@ import type { ColumnDef } from '@tanstack/react-table'
 
 import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
+import { PlotlyChart as Plot } from '@/components/PlotlyChart'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import type { DBRunRow, ScoredVariant } from '@/types/api'
 import { cn } from '@/lib/utils'
 
 type PickerSource = 'ingestion' | 'annotation'
+
+// Standard genetic code (DNA codons) — lets the result view classify each scored
+// variant as synonymous (same amino acid) vs. missense, the distinction that
+// makes CodonFM complementary to ClinVar annotation.
+const CODON_TABLE: Record<string, string> = {
+  TTT: 'F', TTC: 'F', TTA: 'L', TTG: 'L', CTT: 'L', CTC: 'L', CTA: 'L', CTG: 'L',
+  ATT: 'I', ATC: 'I', ATA: 'I', ATG: 'M', GTT: 'V', GTC: 'V', GTA: 'V', GTG: 'V',
+  TCT: 'S', TCC: 'S', TCA: 'S', TCG: 'S', CCT: 'P', CCC: 'P', CCA: 'P', CCG: 'P',
+  ACT: 'T', ACC: 'T', ACA: 'T', ACG: 'T', GCT: 'A', GCC: 'A', GCA: 'A', GCG: 'A',
+  TAT: 'Y', TAC: 'Y', TAA: '*', TAG: '*', CAT: 'H', CAC: 'H', CAA: 'Q', CAG: 'Q',
+  AAT: 'N', AAC: 'N', AAA: 'K', AAG: 'K', GAT: 'D', GAC: 'D', GAA: 'E', GAG: 'E',
+  TGT: 'C', TGC: 'C', TGA: '*', TGG: 'W', CGT: 'R', CGC: 'R', CGA: 'R', CGG: 'R',
+  AGT: 'S', AGC: 'S', AGA: 'R', AGG: 'R', GGT: 'G', GGC: 'G', GGA: 'G', GGG: 'G',
+}
+
+function translateCodon(c?: string | null): string | null {
+  if (!c) return null
+  const u = c.toUpperCase().replace(/U/g, 'T')
+  return CODON_TABLE[u] ?? null
+}
+
+type EnrichedVariant = ScoredVariant & {
+  aaRef: string | null
+  aaAlt: string | null
+  synonymous: boolean
+  aaChange: string
+}
+
+function enrichVariant(v: ScoredVariant): EnrichedVariant {
+  const aaRef = translateCodon(v.ref_codon)
+  const aaAlt = translateCodon(v.alt_codon)
+  const synonymous = !!aaRef && !!aaAlt && aaRef === aaAlt
+  let aaChange = '—'
+  if (aaRef && aaAlt) aaChange = synonymous ? `${aaRef} =` : `${aaRef} → ${aaAlt}`
+  return { ...v, aaRef, aaAlt, synonymous, aaChange }
+}
+
+// Validated 2-hue categorical pair (dataviz validator, light+dark): amber marks
+// the synonymous variants (the attention category — what ClinVar can't call),
+// blue the missense / other. Length (bar) encodes LLR magnitude.
+const COLOR_SYN = '#d97706'
+const COLOR_OTHER = '#3b82f6'
 
 function ts(): string {
   const d = new Date()
@@ -227,6 +270,32 @@ export function VariantScoringTab() {
   )
 }
 
+function StatTile({
+  label,
+  value,
+  sub,
+  tone,
+}: {
+  label: string
+  value: string
+  sub?: string
+  tone?: 'default' | 'accent' | 'amber'
+}) {
+  const valueCls =
+    tone === 'accent'
+      ? 'text-primary'
+      : tone === 'amber'
+        ? 'text-[#b45309] dark:text-[#f59e0b]'
+        : ''
+  return (
+    <div>
+      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className={cn('text-base font-semibold tabular-nums', valueCls)}>{value}</div>
+      {sub && <div className="truncate text-[10px] text-muted-foreground">{sub}</div>}
+    </div>
+  )
+}
+
 function ScoredResultsBody({ run }: { run: DBRunRow }) {
   const results = useQuery({
     queryKey: ['db', 'variant_scoring_results', run.run_id],
@@ -234,27 +303,58 @@ function ScoredResultsBody({ run }: { run: DBRunRow }) {
     staleTime: 60_000,
   })
 
-  const cols = useMemo<ColumnDef<ScoredVariant, unknown>[]>(
+  const variants = useMemo<EnrichedVariant[]>(
+    () => (results.data?.variants ?? []).map(enrichVariant),
+    [results.data],
+  )
+
+  const cols = useMemo<ColumnDef<EnrichedVariant, unknown>[]>(
     () => [
       { id: 'id', header: 'Variant', accessorKey: 'id' },
-      { id: 'gene', header: 'Gene', accessorKey: 'gene' },
-      { id: 'transcript', header: 'Transcript', accessorKey: 'transcript' },
-      { id: 'strand', header: 'Strand', accessorKey: 'strand' },
+      { id: 'gene', header: 'Gene', cell: (c) => c.row.original.gene ?? '—' },
       {
         id: 'codon',
         header: 'Codon',
-        cell: (ctx) => {
-          const r = ctx.row.original
-          return r.ref_codon && r.alt_codon ? `${r.ref_codon} → ${r.alt_codon}` : '—'
+        cell: (c) => {
+          const r = c.row.original
+          return r.ref_codon && r.alt_codon ? (
+            <span className="font-mono">
+              {r.ref_codon} → {r.alt_codon}
+            </span>
+          ) : (
+            '—'
+          )
         },
       },
+      {
+        id: 'aa',
+        header: 'AA change',
+        cell: (c) => {
+          const r = c.row.original
+          return (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="font-mono">{r.aaChange}</span>
+              {r.synonymous && (
+                <span className="rounded bg-[#d97706]/15 px-1 text-[10px] font-medium text-[#b45309] dark:text-[#f59e0b]">
+                  synonymous
+                </span>
+              )}
+            </span>
+          )
+        },
+      },
+      { id: 'strand', header: 'Strand', cell: (c) => c.row.original.strand ?? '—' },
       {
         id: 'codonfm_llr',
         header: 'CodonFM LLR',
         accessorFn: (r) => (r.codonfm_llr == null ? null : r.codonfm_llr),
-        cell: (ctx) => {
-          const v = ctx.row.original.codonfm_llr
-          return v == null ? '—' : v.toFixed(3)
+        cell: (c) => {
+          const v = c.row.original.codonfm_llr
+          return v == null ? (
+            '—'
+          ) : (
+            <span className="font-medium tabular-nums">{v.toFixed(3)}</span>
+          )
         },
       },
     ],
@@ -278,15 +378,108 @@ function ScoredResultsBody({ run }: { run: DBRunRow }) {
     )
   }
 
+  // Backend returns rows ranked by LLR desc (NULLS LAST).
+  const scored = variants.filter((v) => v.codonfm_llr != null)
+  const topVariant = scored[0]
+  const synCount = variants.filter((v) => v.synonymous).length
+  const geneCount = new Set(variants.map((v) => v.gene).filter(Boolean)).size
+
+  // Chart: top 25 scored variants; reverse so the highest LLR sits at the top of
+  // the horizontal bars. Two traces (synonymous / other) give the legend + color
+  // identity; bar length is the LLR magnitude.
+  const chartRows = [...scored.slice(0, 25)].reverse()
+  const labels = chartRows.map((v) => v.id)
+  const synX = chartRows.map((v) => (v.synonymous ? v.codonfm_llr : null))
+  const othX = chartRows.map((v) => (!v.synonymous ? v.codonfm_llr : null))
+  const hover = chartRows.map(
+    (v) =>
+      `<b>${v.id}</b>${v.gene ? ` · ${v.gene}` : ''}<br>` +
+      `${v.ref_codon ?? '?'} → ${v.alt_codon ?? '?'} (${v.aaChange})<br>` +
+      `LLR ${v.codonfm_llr != null ? v.codonfm_llr.toFixed(3) : '—'}` +
+      `${v.synonymous ? ' · synonymous' : ''}<extra></extra>`,
+  )
+  const txt = (xs: (number | null)[]) => xs.map((v) => (v == null ? '' : v.toFixed(2)))
+  const chartHeight = Math.max(170, chartRows.length * 28 + 60)
+
   return (
     <div className="space-y-3 text-xs">
-      <div className="text-sm">
-        <strong>{results.data.total.toLocaleString()}</strong> scored variants (ranked by LLR)
+      <div className="grid grid-cols-2 gap-2 rounded-md border border-border bg-card p-3 md:grid-cols-4">
+        <StatTile label="Variants scored" value={results.data.total.toLocaleString()} />
+        <StatTile
+          label="Most disruptive"
+          value={topVariant?.codonfm_llr != null ? topVariant.codonfm_llr.toFixed(2) : '—'}
+          sub={topVariant?.id}
+          tone="accent"
+        />
+        <StatTile
+          label="Synonymous flagged"
+          value={synCount.toLocaleString()}
+          sub="annotation can't call"
+          tone="amber"
+        />
+        <StatTile label="Genes" value={geneCount.toLocaleString()} />
       </div>
-      <DataTable columns={cols} data={results.data.variants} />
+
+      {chartRows.length > 0 && (
+        <div className="rounded-md border border-border bg-card p-3">
+          <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Coding variants ranked by CodonFM LLR
+            {scored.length > chartRows.length ? ` · top ${chartRows.length} of ${scored.length}` : ''}
+          </div>
+          <Plot
+            data={[
+              {
+                type: 'bar',
+                orientation: 'h',
+                name: 'Missense / other',
+                x: othX,
+                y: labels,
+                marker: { color: COLOR_OTHER, cornerradius: 3 },
+                text: txt(othX),
+                textposition: 'outside',
+                textfont: { size: 10 },
+                hovertext: hover,
+                hoverinfo: 'text',
+                cliponaxis: false,
+              },
+              {
+                type: 'bar',
+                orientation: 'h',
+                name: 'Synonymous',
+                x: synX,
+                y: labels,
+                marker: { color: COLOR_SYN, cornerradius: 3 },
+                text: txt(synX),
+                textposition: 'outside',
+                textfont: { size: 10 },
+                hovertext: hover,
+                hoverinfo: 'text',
+                cliponaxis: false,
+              },
+            ]}
+            layout={{
+              barmode: 'overlay',
+              height: chartHeight,
+              margin: { l: 12, r: 44, t: 6, b: 34 },
+              font: { size: 11 },
+              bargap: 0.35,
+              xaxis: { title: { text: 'CodonFM LLR  (higher = more disruptive)' }, zeroline: true },
+              yaxis: { type: 'category', automargin: true, ticksuffix: '  ' },
+              showlegend: true,
+              legend: { orientation: 'h', y: 1.1, x: 0 },
+            }}
+            config={{ displayModeBar: false, responsive: true }}
+            style={{ width: '100%', height: chartHeight }}
+            useResizeHandler
+          />
+        </div>
+      )}
+
+      <DataTable columns={cols} data={variants} />
       <p className="text-[11px] text-muted-foreground">
-        Higher LLR = more disruptive; high-LLR <em>synonymous</em> / VUS are the candidates annotation
-        can&apos;t call.
+        Higher LLR = more disruptive. High-LLR{' '}
+        <span className="font-medium text-[#b45309] dark:text-[#f59e0b]">synonymous</span> variants are
+        the candidates ClinVar annotation can&apos;t call — the complement CodonFM adds.
       </p>
     </div>
   )

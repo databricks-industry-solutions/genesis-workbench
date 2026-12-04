@@ -40,6 +40,12 @@ upstream run — ingestion → its ingested `output_table`, annotation → the f
 New backend `GET /api/genomics/variant_annotation/successful` (+ `list_successful_variant_annotation`); the
 ingestion source reuses the existing `/vcf_ingestion/successful`.
 
+The result dialog gets a proper visual: a 4-tile summary (variants scored / most disruptive / synonymous
+flagged / genes), a ranked horizontal **LLR bar chart** (bar length = disruption; blue = missense, amber =
+synonymous — the variants ClinVar can't call; value labels + legend + hover, dark-mode aware), and an enriched
+table with the codon change, **AA change** (frontend-translated from ref/alt codons), and a `synonymous` badge.
+The 2-hue categorical palette is validated (CVD-safe, light+dark).
+
 ## v3.1.0 (2026-10-27) — Dependency pinning & cross-cloud portability hardening
 
 Pins every `pip install` across the repo to reproducible versions and fixes the portability gaps
