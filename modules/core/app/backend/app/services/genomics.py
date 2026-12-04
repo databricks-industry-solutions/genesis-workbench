@@ -612,18 +612,37 @@ def pull_variant_scoring_results(run_id: str) -> pd.DataFrame:
     table = run.data.tags.get("output_table") or run.data.params.get("output_table")
     if not table:
         table = f"{catalog}.{schema}.variant_scoring_results"
-    # The Delta table is string-typed; map non-numeric sentinels ('nan'/'none'/'')
-    # to NULL before casting so unresolved/error rows sort LAST, not first (a bare
-    # CAST('nan' AS DOUBLE) yields NaN, which Spark treats as the greatest value).
-    _num = lambda c: (
-        f"CASE WHEN lower({c}) IN ('nan','none','') THEN NULL ELSE CAST({c} AS DOUBLE) END"
-    )
-    query = (
-        f"SELECT id, gene, transcript, strand, ref_codon, alt_codon, "
-        f"{_num('codonfm_llr')} AS codonfm_llr, "
-        f"{_num('ref_ll')} AS ref_ll, {_num('alt_ll')} AS alt_ll "
-        f"FROM {table} ORDER BY codonfm_llr DESC NULLS LAST"
-    )
+
+    # DESCRIBE-tolerant: a run where NO variant resolved to a codon writes a table with
+    # only {id,chrom,pos,ref,alt,error} — the scored columns (gene/codon/llr) are absent.
+    # Synthesize those as NULL so /results returns rows instead of 500-ing on a missing column.
+    try:
+        cols_df = execute_select_query(f"DESCRIBE {table}")
+        present = set(cols_df["col_name"].tolist()) if "col_name" in cols_df.columns else set()
+    except Exception:
+        present = set()
+
+    def _has(c: str) -> bool:
+        return (not present) or (c in present)
+
+    # String-typed Delta; map non-numeric sentinels ('nan'/'none'/'') to NULL before casting
+    # so unresolved/error rows sort LAST (a bare CAST('nan' AS DOUBLE) is NaN = greatest).
+    def _num(c: str) -> str:
+        return (
+            f"CASE WHEN lower({c}) IN ('nan','none','') THEN NULL ELSE CAST({c} AS DOUBLE) END AS {c}"
+            if _has(c) else f"CAST(NULL AS DOUBLE) AS {c}"
+        )
+
+    def _str(c: str) -> str:
+        return c if _has(c) else f"CAST(NULL AS STRING) AS {c}"
+
+    selects = [
+        _str("id"), _str("gene"), _str("transcript"), _str("strand"),
+        _str("ref_codon"), _str("alt_codon"),
+        _num("codonfm_llr"), _num("ref_ll"), _num("alt_ll"),
+    ]
+    order = "ORDER BY codonfm_llr DESC NULLS LAST" if _has("codonfm_llr") else ""
+    query = f"SELECT {', '.join(selects)} FROM {table} {order}".strip()
     return execute_select_query(query)
 
 

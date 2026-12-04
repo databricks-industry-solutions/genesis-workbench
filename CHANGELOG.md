@@ -1,5 +1,25 @@
 # Genesis Workbench — Changelog
 
+## Unreleased — fix: Variant Scoring accepts upstream (VCF/Glow) tables at whole-exome scale
+
+Fixes a failed scoring run dispatched from the "pick a prior run" picker: it fed a VCF-ingestion table
+(1.1M variants, Glow schema) that the scoring job couldn't read (`KeyError: 'chrom'`). The orchestrator
+(`01_run_variant_scoring.py`) now:
+- **Normalizes the input schema** — accepts native `chrom/pos/ref/alt[,id]` AND the Glow/VCF schema
+  (`contigName`, `start` [0-based → +1], `referenceAllele`, `alternateAlleles[]`, `names[]`); id falls back to
+  `chrom:pos` when absent/null.
+- **Prefilters to coding exons in bulk** — restricts to GENCODE chroms + variants inside a merged coding-exon
+  interval (exon ∩ CDS) via a vectorized numpy membership test, before the per-variant GPU loop. Whole-exome
+  tables (~1M) collapse to the coding subset (~5k) without a per-row scan; **caps at `max_variants` (default
+  5000)** with a message + MLflow tags (`input_variants`/`coding_variants`/`scored_capped`).
+- Alias fix: pyspark functions imported as `SF`, not `F` — `F` is bound to `torch.nn.functional` by the CodonFM
+  attention monkeypatch, and shadowing it silently failed every `score()`.
+
+`/api/genomics/variant_scoring/results` is now **DESCRIBE-tolerant**: a run where no variant resolved writes a
+table with only `{id,chrom,pos,ref,alt,error}`, so the pull synthesizes the absent scored columns as NULL
+instead of 500-ing. Validated on FEVM: the 1.1M-variant table → 5,171 coding → 4,971 scored (top hits are
+stop-gain/stop-loss nonsense variants, LLR ≈ 18).
+
 ## Unreleased — CodonFM Codon Optimization (Large Molecule) app UI
 
 Adds the **Codon Optimization** tab to the Large Molecule module: a form (optional input proteins table /

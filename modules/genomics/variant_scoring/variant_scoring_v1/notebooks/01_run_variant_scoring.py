@@ -24,15 +24,16 @@ dbutils.widgets.text("ref_volume", "variant_scoring_reference", "Reference Volum
 dbutils.widgets.text("fasta_volume", "gwas_reference", "FASTA Volume")
 dbutils.widgets.text("fasta_rel_path", "genomes/GRCh38_full_analysis_set_plus_decoy_hla.fa", "FASTA path")
 dbutils.widgets.text("codonfm_git_url", "https://github.com/NVIDIA-BioNeMo/CodonFM", "CodonFM source repo")
-dbutils.widgets.text("input_table", "", "Input variants table (catalog.schema.table; chrom,pos,ref,alt[,id])")
+dbutils.widgets.text("input_table", "", "Input variants table (chrom,pos,ref,alt[,id] OR Glow/VCF schema)")
 dbutils.widgets.text("output_table", "", "Output Delta table (default <cat>.<sch>.variant_scoring_results)")
+dbutils.widgets.text("max_variants", "5000", "Max coding variants to score (cap for large input tables)")
 dbutils.widgets.text("user_email", "a@b.com", "User email")
 dbutils.widgets.text("run_id", "run", "MLflow run id (pre-created by dispatcher; empty = create)")
 
 W = {k: dbutils.widgets.get(k) for k in
      ["catalog", "schema", "codonfm_model_volume", "cdwt_weights_file", "ref_volume",
       "fasta_volume", "fasta_rel_path", "codonfm_git_url", "input_table", "output_table",
-      "user_email", "run_id"]}
+      "max_variants", "user_email", "run_id"]}
 CAT, SCH = W["catalog"], W["schema"]
 OUTPUT_TABLE = W["output_table"] or f"{CAT}.{SCH}.variant_scoring_results"
 
@@ -164,11 +165,118 @@ try:
             out = m.predict_mutation(batch)
             return (float(out.ref_likelihoods[0]), float(out.alt_likelihoods[0]), float(out.likelihood_ratios[0]))
 
-        # ---- input variants: table, else an inline demo set ----
+        # ---- input variants: table (schema-normalized + coding prefilter + cap), else demo ----
+        # Accepts native (chrom,pos,ref,alt[,id]) AND the Glow/VCF-ingestion schema
+        # (contigName, start [0-based], referenceAllele, alternateAlleles[], names[]). Upstream
+        # tables (VCF ingestion / variant annotation) are whole-exome (~1M variants, mostly
+        # non-coding), so we restrict to GENCODE chroms + variants inside a CDS span IN SPARK /
+        # numpy before the per-variant GPU loop, and cap the count — scoring only applies to
+        # coding variants anyway.
         if W["input_table"]:
-            vdf = spark.table(W["input_table"]).toPandas()
-            variants = [(str(r["chrom"]), int(r["pos"]), str(r["ref"]), str(r["alt"]),
-                         str(r.get("id", f"{r['chrom']}:{r['pos']}")))
+            import numpy as np
+            # NB: alias pyspark functions as SF, NOT F — the CodonFM attention monkeypatch above
+            # binds `F = torch.nn.functional` at this scope and calls F.scaled_dot_product_attention;
+            # importing pyspark.sql.functions as F here would shadow it and break every score().
+            import pyspark.sql.functions as SF
+            from pyspark.sql.types import ArrayType
+
+            sdf = spark.table(W["input_table"])
+            cmap = {c.lower(): c for c in sdf.columns}
+            def _col(*names):
+                for nm in names:
+                    if nm.lower() in cmap:
+                        return cmap[nm.lower()]
+                return None
+            c_chrom = _col("chrom", "contigName", "chromosome", "chr")
+            c_pos = _col("pos", "position")
+            c_start = _col("start")                       # Glow/VCF 0-based
+            c_ref = _col("ref", "referenceAllele")
+            c_alt = _col("alt", "alternateAlleles")
+            c_id = _col("id", "name", "names")
+            if not (c_chrom and c_ref and c_alt and (c_pos or c_start)):
+                raise ValueError(
+                    "input table needs chrom/pos/ref/alt (or Glow contigName/start/"
+                    f"referenceAllele/alternateAlleles). Columns seen: {list(sdf.columns)}")
+
+            def _scalar(col_name):
+                e = SF.col(col_name)
+                return SF.element_at(e, 1) if isinstance(sdf.schema[col_name].dataType, ArrayType) else e
+
+            chrom_e = SF.col(c_chrom).cast("string")
+            chrom_e = SF.when(chrom_e.startswith("chr"), chrom_e).otherwise(SF.concat(SF.lit("chr"), chrom_e))
+            pos_e = SF.col(c_pos).cast("long") if c_pos else (SF.col(c_start).cast("long") + SF.lit(1))
+            ref_e = _scalar(c_ref).cast("string")
+            alt_e = _scalar(c_alt).cast("string")
+            # Fall back to chrom:pos when the id column is absent OR null (e.g. Glow `names` is
+            # often null), so result rows always have a usable, unique-ish label.
+            _fallback_id = SF.concat_ws(":", chrom_e, pos_e.cast("string"))
+            id_e = SF.coalesce(_scalar(c_id).cast("string"), _fallback_id) if c_id else _fallback_id
+
+            gencode_chroms = sorted(set(TX["chrom"].astype(str)))
+            norm = (sdf.select(chrom_e.alias("chrom"), pos_e.alias("pos"), ref_e.alias("ref"),
+                               alt_e.alias("alt"), id_e.alias("id"))
+                       .where(SF.col("chrom").isin(gencode_chroms))
+                       .where(SF.col("pos").isNotNull() & SF.col("ref").isNotNull() & SF.col("alt").isNotNull()))
+            vdf = norm.toPandas()
+            n_in = len(vdf)
+
+            # Build merged coding-EXON intervals per chrom (each exon ∩ [cdsStart,cdsEnd]),
+            # then a vectorized membership test keeps only variants in actual coding sequence.
+            # Using exons (not the whole CDS span) matters: the span includes introns, so a
+            # span filter fills the cap with intronic variants that resolve to no codon.
+            from collections import defaultdict
+            _ivs = defaultdict(list)
+            _cds = TX[TX["cdsStart"] < TX["cdsEnd"]]
+            for _, r in _cds.iterrows():
+                cs, ce = int(r["cdsStart"]), int(r["cdsEnd"])
+                es = [int(x) for x in str(r["exonStarts"]).strip(",").split(",") if x != ""]
+                ee = [int(x) for x in str(r["exonEnds"]).strip(",").split(",") if x != ""]
+                for s, e in zip(es, ee):
+                    a, b = max(s, cs), min(e, ce)       # coding portion of this exon
+                    if a < b:
+                        _ivs[str(r["chrom"])].append((a, b))
+            merged = {}
+            for ch, lst in _ivs.items():
+                lst.sort()
+                ms, me = [], []
+                cs, ce = lst[0]
+                for a, b in lst[1:]:
+                    if a <= ce:
+                        ce = max(ce, b)
+                    else:
+                        ms.append(cs); me.append(ce); cs, ce = a, b
+                ms.append(cs); me.append(ce)
+                merged[ch] = (np.array(ms), np.array(me))
+
+            mask = np.zeros(n_in, dtype=bool)
+            if n_in:
+                pos0 = vdf["pos"].to_numpy(dtype=np.int64) - 1
+                chroms = vdf["chrom"].to_numpy().astype(str)
+                for ch in np.unique(chroms):
+                    if ch not in merged:
+                        continue
+                    ms, me = merged[ch]
+                    sel = np.where(chroms == ch)[0]
+                    p = pos0[sel]
+                    idx = np.searchsorted(ms, p, side="right") - 1
+                    ok = (idx >= 0) & (p < me[np.clip(idx, 0, len(me) - 1)])
+                    mask[sel] = ok
+            vdf = vdf[mask].sort_values(["chrom", "pos"]).reset_index(drop=True)
+            n_coding = len(vdf)
+
+            try:
+                CAP = max(1, int(W["max_variants"]))
+            except (TypeError, ValueError):
+                CAP = 5000
+            truncated = n_coding > CAP
+            if truncated:
+                vdf = vdf.head(CAP)
+            print(f"[scale] {n_in} variants on GENCODE chroms → {n_coding} in coding spans → "
+                  f"scoring {len(vdf)}" + (f" (capped at {CAP}; narrow the input for full coverage)" if truncated else ""))
+            mlflow.set_tag("input_variants", str(n_in))
+            mlflow.set_tag("coding_variants", str(n_coding))
+            mlflow.set_tag("scored_capped", str(truncated))
+            variants = [(str(r["chrom"]), int(r["pos"]), str(r["ref"]), str(r["alt"]), str(r["id"]))
                         for _, r in vdf.iterrows()]
         else:
             variants = [("chr7", 140753336, "A", "T", "BRAF_V600E"),
