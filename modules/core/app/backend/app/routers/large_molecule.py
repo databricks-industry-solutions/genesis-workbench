@@ -1069,6 +1069,8 @@ class CodonOptimizationStartRequest(BaseModel):
     input_table: str = Field("")
     output_table: str = Field("")
     host: str = Field("mammalian", min_length=1)
+    # Host-alignment weight λ: 0 = pure CodonFM (context), 1 = pure host codon usage.
+    host_weight: float = Field(0.5, ge=0.0, le=1.0)
     mlflow_experiment: str = Field("gwb_codon_optimization", min_length=1)
     mlflow_run_name: str = Field(..., min_length=1)
 
@@ -1086,6 +1088,7 @@ def codon_optimization_start(
             input_table=payload.input_table.strip(),
             output_table=payload.output_table.strip(),
             host=payload.host.strip(),
+            host_weight=payload.host_weight,
             mlflow_experiment_name=payload.mlflow_experiment,
             mlflow_run_name=payload.mlflow_run_name,
         )
@@ -1124,6 +1127,10 @@ class OptimizedProtein(BaseModel):
     seq_likelihood_optimized: Optional[float] = None
     gc_naive: Optional[float] = None
     gc_optimized: Optional[float] = None
+    host_weight: Optional[float] = None
+    cai_naive: Optional[float] = None
+    cai_optimized: Optional[float] = None
+    cai_gain: Optional[float] = None
     naive_cds: Optional[str] = None
     optimized_cds: Optional[str] = None
     error: Optional[str] = None
@@ -1172,6 +1179,10 @@ def codon_optimization_results(
                 seq_likelihood_optimized=_f(r.get("seq_likelihood_optimized")),
                 gc_naive=_f(r.get("gc_naive")),
                 gc_optimized=_f(r.get("gc_optimized")),
+                host_weight=_f(r.get("host_weight")),
+                cai_naive=_f(r.get("cai_naive")),
+                cai_optimized=_f(r.get("cai_optimized")),
+                cai_gain=_f(r.get("cai_gain")),
                 naive_cds=_s(r.get("naive_cds")),
                 optimized_cds=_s(r.get("optimized_cds")),
                 error=_s(r.get("error")),

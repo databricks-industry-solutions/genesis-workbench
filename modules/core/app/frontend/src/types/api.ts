@@ -761,6 +761,7 @@ export type CodonOptimizationStartRequest = {
   input_table: string
   output_table: string
   host: string
+  host_weight: number
   mlflow_experiment: string
   mlflow_run_name: string
 }
@@ -778,6 +779,10 @@ export type OptimizedProtein = {
   seq_likelihood_optimized: number | null
   gc_naive: number | null
   gc_optimized: number | null
+  host_weight: number | null
+  cai_naive: number | null
+  cai_optimized: number | null
+  cai_gain: number | null
   naive_cds: string | null
   optimized_cds: string | null
   error: string | null

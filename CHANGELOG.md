@@ -1,5 +1,20 @@
 # Genesis Workbench — Changelog
 
+## Unreleased — Codon Optimization: host alignment (CodonFM + host codon usage)
+
+The Host dropdown now actually steers optimization (it was metadata-only). `01_run_codon_optimization.py`
+blends CodonFM's per-codon log-probability with the target host's **codon-usage adaptiveness**, each min-max
+normalized within the residue's synonym set, via a **host weight λ** (new UI slider): `λ=0` = pure CodonFM
+(context-plausible codons, prior behavior), `λ=1` = pure host (max-CAI), in between = both. Only synonymous
+codons are ever chosen, so the protein stays identical. Reports **CAI** (naive→optimized) alongside PLL, in a
+new result tile + table column.
+
+Host codon-usage tables (E. coli K-12, S. cerevisiae, human; Kazusa-derived via `python_codon_tables` at
+authoring time) are **vendored as a ~2.5 KB constant in the orchestrator** — not downloaded or Volume-staged at
+deploy/runtime, keeping the submodule standalone. Backend carries `host_weight` + `cai_naive/cai_optimized/
+cai_gain`. Validated on FEVM (demo VHH, yeast): λ=1 → CAI 1.00 with S. cerevisiae codons (Leu→TTG) vs λ=0 →
+CAI 0.66 (Leu→CTA); protein preserved, PLL gain maintained.
+
 ## Unreleased — fix: Variant Scoring accepts upstream (VCF/Glow) tables at whole-exome scale
 
 Fixes a failed scoring run dispatched from the "pick a prior run" picker: it fed a VCF-ingestion table

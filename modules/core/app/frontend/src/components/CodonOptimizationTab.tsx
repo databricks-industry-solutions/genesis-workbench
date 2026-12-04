@@ -172,15 +172,16 @@ function ts(): string {
 }
 
 const HOSTS: { value: string; label: string }[] = [
-  { value: 'mammalian', label: 'Mammalian (CHO / HEK)' },
-  { value: 'e_coli', label: 'E. coli' },
-  { value: 'yeast', label: 'Yeast (P. pastoris)' },
+  { value: 'mammalian', label: 'Mammalian (human)' },
+  { value: 'e_coli', label: 'E. coli (K-12)' },
+  { value: 'yeast', label: 'Yeast (S. cerevisiae)' },
 ]
 
 export function CodonOptimizationTab() {
   const [inputTable, setInputTable] = useState('')
   const [outputTable, setOutputTable] = useState('')
   const [host, setHost] = useState('mammalian')
+  const [hostWeight, setHostWeight] = useState(0.5)
   const [experiment, setExperiment] = useState('gwb_codon_optimization')
   const [runName, setRunName] = useState(`codon_optimization_${ts()}`)
 
@@ -223,6 +224,7 @@ export function CodonOptimizationTab() {
       input_table: inputTable.trim(),
       output_table: outputTable.trim(),
       host,
+      host_weight: hostWeight,
       mlflow_experiment: experiment,
       mlflow_run_name: runName,
     })
@@ -335,25 +337,47 @@ export function CodonOptimizationTab() {
         </label>
       </div>
 
-      <label className="block text-xs md:w-1/2">
-        <span className="mb-1 block uppercase tracking-wide text-muted-foreground">
-          Target expression host
-        </span>
-        <select
-          value={host}
-          onChange={(e) => setHost(e.target.value)}
-          className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
-        >
-          {HOSTS.map((h) => (
-            <option key={h.value} value={h.value}>
-              {h.label}
-            </option>
-          ))}
-        </select>
-        <span className="mt-1 block text-[10px] text-muted-foreground">
-          Recorded with the run; optimization is currently host-agnostic (model-learned codon usage).
-        </span>
-      </label>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <label className="block text-xs">
+          <span className="mb-1 block uppercase tracking-wide text-muted-foreground">
+            Target expression host
+          </span>
+          <select
+            value={host}
+            onChange={(e) => setHost(e.target.value)}
+            className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+          >
+            {HOSTS.map((h) => (
+              <option key={h.value} value={h.value}>
+                {h.label}
+              </option>
+            ))}
+          </select>
+          <span className="mt-1 block text-[10px] text-muted-foreground">
+            Host codon-usage steers synonymous-codon choice (Kazusa-derived, vendored).
+          </span>
+        </label>
+
+        <label className="block text-xs">
+          <span className="mb-1 flex items-center justify-between uppercase tracking-wide text-muted-foreground">
+            <span>Host weight λ</span>
+            <span className="font-mono text-foreground">{hostWeight.toFixed(2)}</span>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={hostWeight}
+            onChange={(e) => setHostWeight(Number(e.target.value))}
+            className="w-full accent-primary"
+          />
+          <span className="mt-1 block text-[10px] text-muted-foreground">
+            0 = pure CodonFM (context-plausible codons) · 1 = pure host codon usage (max CAI). The
+            blend keeps the protein identical and reports both PLL gain and CAI.
+          </span>
+        </label>
+      </div>
 
       <div className="rounded-md border border-border bg-card p-3 text-xs">
         <div className="mb-2 font-medium uppercase tracking-wide text-muted-foreground">
@@ -482,6 +506,26 @@ function OptimizedResultsBody({ run }: { run: DBRunRow }) {
         },
       },
       {
+        id: 'cai',
+        header: 'CAI (host)',
+        cell: (c) => {
+          const r = c.row.original
+          if (r.cai_naive == null && r.cai_optimized == null) return '—'
+          return (
+            <span className="whitespace-nowrap tabular-nums">
+              <span className="font-mono">
+                {fmt(r.cai_naive, 2)} → {fmt(r.cai_optimized, 2)}
+              </span>
+              {r.cai_gain != null && (
+                <span className="ml-1.5 font-semibold text-[#1d4ed8] dark:text-[#60a5fa]">
+                  {r.cai_gain >= 0 ? `+${r.cai_gain.toFixed(2)}` : r.cai_gain.toFixed(2)}
+                </span>
+              )}
+            </span>
+          )
+        },
+      },
+      {
         id: 'pll',
         header: 'PLL naive → optimized',
         accessorFn: (r) => r.pll_gain,
@@ -601,7 +645,7 @@ function OptimizedResultsBody({ run }: { run: DBRunRow }) {
       </div>
 
       {best && (
-        <div className="grid grid-cols-2 gap-2 rounded-md border border-border bg-card p-3 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 rounded-md border border-border bg-card p-3 md:grid-cols-5">
           <div>
             <div className="text-[10px] uppercase tracking-wide text-muted-foreground">PLL gain</div>
             <div className="text-base font-semibold text-success">
@@ -610,6 +654,20 @@ function OptimizedResultsBody({ run }: { run: DBRunRow }) {
                 : best.pll_gain >= 0
                   ? `+${best.pll_gain.toFixed(3)}`
                   : best.pll_gain.toFixed(3)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+              CAI (host)
+            </div>
+            <div className="text-base font-semibold text-[#1d4ed8] dark:text-[#60a5fa]">
+              {best.cai_optimized == null ? '—' : best.cai_optimized.toFixed(2)}
+              {best.cai_gain != null && (
+                <span className="ml-1 text-[11px] font-normal text-muted-foreground">
+                  ({best.cai_gain >= 0 ? '+' : ''}
+                  {best.cai_gain.toFixed(2)})
+                </span>
+              )}
             </div>
           </div>
           <div>

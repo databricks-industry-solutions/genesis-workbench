@@ -147,6 +147,7 @@ def start_codon_optimization(
     input_table: str,
     output_table: str,
     host: str,
+    host_weight: float,
     mlflow_experiment_name: str,
     mlflow_run_name: str,
 ) -> int:
@@ -164,6 +165,7 @@ def start_codon_optimization(
         mlflow_run_id = run.info.run_id
         mlflow.log_param("input_table", input_table)
         mlflow.log_param("host", host)
+        mlflow.log_param("host_weight", host_weight)
         if output_table:
             mlflow.log_param("output_table", output_table)
         job_run_id = execute_workflow(
@@ -172,6 +174,7 @@ def start_codon_optimization(
                 "input_table": input_table,
                 "output_table": output_table,
                 "host": host,
+                "host_weight": str(host_weight),
                 "run_id": mlflow_run_id,
                 "user_email": user_info.user_email,
             },
@@ -200,6 +203,10 @@ _NUM_COLS = (
     "seq_likelihood_optimized",
     "gc_naive",
     "gc_optimized",
+    "host_weight",
+    "cai_naive",
+    "cai_optimized",
+    "cai_gain",
 )
 _STR_COLS = ("id", "host", "protein_preserved", "naive_cds", "optimized_cds", "error")
 
