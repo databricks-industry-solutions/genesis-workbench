@@ -480,6 +480,44 @@ def search_variant_annotation(user_email: str, by: str, text: str) -> list[DBRun
     return _search("variant_annotation", user_email, by, text, "params.variants_table")
 
 
+def list_successful_variant_annotation(user_email: str) -> list[dict]:
+    """Picker rows for the Variant Scoring form. Exposes each completed
+    annotation run's *input* variants table (the full chrom/pos/ref/alt set it
+    annotated) — the natural scoring input: annotation flags the known-
+    pathogenic variants, scoring then adds CodonFM impact for the novel / VUS /
+    synonymous ones annotation can't call. (Output→input composability.)"""
+    exp_map = _experiment_map()
+    if not exp_map:
+        return []
+    runs = mlflow.search_runs(
+        filter_string=(
+            "tags.feature='variant_annotation' AND "
+            "tags.job_status='annotation_complete' AND "
+            f"tags.created_by='{user_email}' AND "
+            "tags.origin='genesis_workbench'"
+        ),
+        experiment_ids=list(exp_map.keys()),
+    )
+    if runs.empty or "params.variants_table" not in runs.columns:
+        return []
+    runs["experiment_name"] = runs["experiment_id"].map(exp_map)
+    rows = []
+    for _, r in runs.iterrows():
+        variants_table = str(r.get("params.variants_table", "") or "")
+        if not variants_table:
+            continue
+        rows.append(
+            {
+                "run_id": str(r.get("run_id", "")),
+                "run_name": str(r.get("tags.mlflow.runName", "") or ""),
+                "experiment_name": str(r.get("experiment_name", "") or ""),
+                "variants_table": variants_table,
+                "start_time_ms": _start_time_ms(r.get("start_time")),
+            }
+        )
+    return rows
+
+
 def pull_annotation_results(run_id: str, run_name: str = "") -> pd.DataFrame:
     """Pathogenic variant rows for the View dialog. Each variant_annotation
     run has its own table named via the `pathogenic_table` MLflow tag/param;

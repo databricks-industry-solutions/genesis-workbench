@@ -54,6 +54,8 @@ import type {
   VaccineTopKResponse,
   VaccineColorRequest,
   VaccineColorResponse,
+  CodonOptimizationResultsResponse,
+  CodonOptimizationStartRequest,
   EnzymeDefaultsResponse,
   EnzymeOptimizationStartRequest,
   EnzymeOptimizationStartResponse,
@@ -66,6 +68,7 @@ import type {
   JobDispatchResponse,
   RunDetailsResponse,
   VariantAnnotationDashboardResponse,
+  VariantAnnotationPickerResponse,
   VariantAnnotationResultsResponse,
   VariantAnnotationStartRequest,
   VariantScoringResultsResponse,
@@ -455,6 +458,22 @@ export const api = {
       { method: 'POST' },
     ),
 
+  // Codon Optimization (CodonFM / Encodon-5B) — BATCH; reuses the shared
+  // JobDispatchResponse / DBSearchResponse run shapes.
+  codonOptimizationStart: (body: CodonOptimizationStartRequest) =>
+    request<JobDispatchResponse>('/api/large_molecule/codon_optimization/start', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  codonOptimizationSearch: (by: 'run_name' | 'experiment_name', text: string) =>
+    request<DBSearchResponse>(
+      `/api/large_molecule/codon_optimization/search?by=${by}&text=${encodeURIComponent(text)}`,
+    ),
+  codonOptimizationResults: (run_id: string) =>
+    request<CodonOptimizationResultsResponse>(
+      `/api/large_molecule/codon_optimization/results?run_id=${encodeURIComponent(run_id)}`,
+    ),
+
   // Antibody Design (VHH) — RFD4-Proteina in-process reward-weighted loop
   antibodyDesignDefaults: () =>
     request<AntibodyDefaultsResponse>('/api/antibody_design/defaults'),
@@ -571,6 +590,8 @@ export const api = {
     request<VariantAnnotationDashboardResponse>(
       `/api/genomics/variant_annotation/dashboard${run_name ? `?run_name=${encodeURIComponent(run_name)}` : ''}`,
     ),
+  variantAnnotationSuccessful: () =>
+    request<VariantAnnotationPickerResponse>('/api/genomics/variant_annotation/successful'),
 
   variantScoringStart: (body: VariantScoringStartRequest) =>
     request<JobDispatchResponse>('/api/genomics/variant_scoring/start', {

@@ -6,6 +6,9 @@ import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import type { DBRunRow, ScoredVariant } from '@/types/api'
+import { cn } from '@/lib/utils'
+
+type PickerSource = 'ingestion' | 'annotation'
 
 function ts(): string {
   const d = new Date()
@@ -17,6 +20,38 @@ export function VariantScoringTab() {
   const [outputTable, setOutputTable] = useState('')
   const [experiment, setExperiment] = useState('gwb_variant_scoring')
   const [runName, setRunName] = useState(`variant_scoring_${ts()}`)
+
+  // "Pick a prior run" (Workbench output→input composability): fill the input
+  // table from a completed upstream genomics run — a VCF Ingestion run's
+  // ingested variants table, or a Variant Annotation run's full input table.
+  const ingPicker = useQuery({
+    queryKey: ['genomics', 'vcf_ingestion', 'successful'],
+    queryFn: api.vcfIngestionSuccessful,
+    staleTime: 60_000,
+  })
+  const annPicker = useQuery({
+    queryKey: ['genomics', 'variant_annotation', 'successful'],
+    queryFn: api.variantAnnotationSuccessful,
+    staleTime: 60_000,
+  })
+  const ingRuns = ingPicker.data?.runs ?? []
+  const annRuns = annPicker.data?.runs ?? []
+  const hasPickable = ingRuns.length > 0 || annRuns.length > 0
+
+  const [pickerSource, setPickerSource] = useState<PickerSource>('ingestion')
+  const [selectedRun, setSelectedRun] = useState('')
+
+  const pickRun = (runId: string) => {
+    setSelectedRun(runId)
+    if (!runId) return
+    if (pickerSource === 'ingestion') {
+      const row = ingRuns.find((r) => r.run_id === runId)
+      if (row?.output_table) setInputTable(row.output_table)
+    } else {
+      const row = annRuns.find((r) => r.run_id === runId)
+      if (row?.variants_table) setInputTable(row.variants_table)
+    }
+  }
 
   const [searchToken, setSearchToken] = useState(0)
   const start = useMutation({
@@ -45,6 +80,55 @@ export function VariantScoringTab() {
           Leave the input table blank to score a built-in demo set (BRAF V600E, EGFR L858R).
         </p>
       </div>
+
+      {hasPickable && (
+        <div className="rounded-md border border-border bg-card p-3 text-xs">
+          <div className="mb-2 font-medium uppercase tracking-wide text-muted-foreground">
+            Score the output of a prior run
+          </div>
+          <div className="mb-2 flex gap-1">
+            {(
+              [
+                ['ingestion', 'VCF Ingestion'],
+                ['annotation', 'Variant Annotation'],
+              ] as [PickerSource, string][]
+            ).map(([s, label]) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => {
+                  setPickerSource(s)
+                  setSelectedRun('')
+                }}
+                className={cn(
+                  'rounded-full border px-3 py-1',
+                  s === pickerSource
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : 'border-border text-muted-foreground hover:bg-accent',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <select
+            value={selectedRun}
+            onChange={(e) => pickRun(e.target.value)}
+            className="w-full max-w-xl rounded-md border border-border bg-background px-3 py-2 text-sm"
+          >
+            <option value="">— pick a run —</option>
+            {(pickerSource === 'ingestion' ? ingRuns : annRuns).map((r) => (
+              <option key={r.run_id} value={r.run_id}>
+                {r.run_name} · {r.experiment_name}
+              </option>
+            ))}
+          </select>
+          <span className="mt-1 block text-[10px] text-muted-foreground">
+            Fills the input table below — ingestion → the ingested variants table; annotation → the
+            full table it annotated. Edit or clear it to score a different table.
+          </span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className="block text-xs">

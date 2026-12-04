@@ -14,14 +14,17 @@ from pydantic import BaseModel, Field
 from app.auth import CurrentUserDep
 from app.config import get_settings
 from app.services import alphafold as af
+from app.services import codon_optimization as codon_pipeline
 from app.services import enzyme_optimization as enzyme_pipeline
 from app.services import protein_binder_design as binder_pipeline
 from app.services import protein_design as pd_pipeline
 from app.services import sequence_search as seq_search
 from app.services import target_resolver
+from app.services.databricks_links import job_run_url
 from app.services.molstar import molstar_html_multibody, molstar_html_singlebody
 from app.services.protein import hit_boltz, hit_esmfold, hit_proteinmpnn
 from app.services.sse import stream_with_progress
+from app.services.workbench import get_job_id
 
 router = APIRouter(prefix="/api/large_molecule", tags=["large_molecule"])
 
@@ -1010,3 +1013,166 @@ HETATM   26  O1  LIG B   1       7.200   2.100   5.500  1.00  5.00           O
 HETATM   27  N1  LIG B   1       5.300   3.500   5.800  1.00  5.00           N
 END
 """
+
+
+# ─── Codon Optimization (CodonFM / Encodon-5B) ─────────────────────────────
+#
+# BATCH workflow: dispatch the deployed `run_codon_optimization` orchestrator
+# job (serverless H100), search past runs, and read back the optimized-CDS
+# results table. Mirrors the genomics `variant_scoring` endpoints. These shared
+# run shapes are defined locally (not imported from the genomics router, which
+# itself imports _build_user_info from here — avoids a circular import).
+
+
+class DBRunRow(BaseModel):
+    run_id: str
+    run_name: str
+    experiment_name: str
+    status: str
+    progress: str
+    start_time_ms: Optional[int] = None
+    detail: str
+    # Workspace UI link to the dispatched job's run page; empty when the run
+    # lacks a job_run_id tag.
+    run_url: str = ""
+
+
+class DBSearchResponse(BaseModel):
+    runs: list[DBRunRow]
+
+
+class JobDispatchResponse(BaseModel):
+    job_run_id: int
+    run_url: str
+
+
+def _runs_response(rows: list[codon_pipeline.DBRun]) -> DBSearchResponse:
+    return DBSearchResponse(
+        runs=[
+            DBRunRow(
+                run_id=r.run_id,
+                run_name=r.run_name,
+                experiment_name=r.experiment_name,
+                status=r.status,
+                progress=r.progress,
+                start_time_ms=r.start_time_ms,
+                detail=r.detail,
+                run_url=r.run_url,
+            )
+            for r in rows
+        ]
+    )
+
+
+class CodonOptimizationStartRequest(BaseModel):
+    # Blank input_table → the orchestrator optimizes its built-in demo protein.
+    input_table: str = Field("")
+    output_table: str = Field("")
+    host: str = Field("mammalian", min_length=1)
+    mlflow_experiment: str = Field("gwb_codon_optimization", min_length=1)
+    mlflow_run_name: str = Field(..., min_length=1)
+
+
+@router.post("/codon_optimization/start", response_model=JobDispatchResponse)
+def codon_optimization_start(
+    payload: CodonOptimizationStartRequest, user: CurrentUserDep
+) -> JobDispatchResponse:
+    if not user.email:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "User email missing from headers")
+    user_info = _build_user_info(user, WorkspaceClient())
+    try:
+        job_run_id = codon_pipeline.start_codon_optimization(
+            user_info=user_info,
+            input_table=payload.input_table.strip(),
+            output_table=payload.output_table.strip(),
+            host=payload.host.strip(),
+            mlflow_experiment_name=payload.mlflow_experiment,
+            mlflow_run_name=payload.mlflow_run_name,
+        )
+    except Exception as e:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            f"Failed to dispatch codon optimization job: {e}",
+        )
+    return JobDispatchResponse(
+        job_run_id=job_run_id,
+        run_url=job_run_url(get_job_id("run_codon_optimization_job_id"), job_run_id),
+    )
+
+
+@router.get("/codon_optimization/search", response_model=DBSearchResponse)
+def codon_optimization_search(
+    user: CurrentUserDep,
+    by: str = Query("run_name", pattern=r"^(run_name|experiment_name)$"),
+    text: str = Query(..., min_length=1),
+) -> DBSearchResponse:
+    if not user.email:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "User email missing from headers")
+    return _runs_response(codon_pipeline.search_codon_optimization(user.email, by, text.strip()))
+
+
+class OptimizedProtein(BaseModel):
+    id: str
+    host: Optional[str] = None
+    protein_preserved: Optional[str] = None
+    n_codons: Optional[float] = None
+    n_changed: Optional[float] = None
+    pll_naive: Optional[float] = None
+    pll_optimized: Optional[float] = None
+    pll_gain: Optional[float] = None
+    seq_likelihood_naive: Optional[float] = None
+    seq_likelihood_optimized: Optional[float] = None
+    gc_naive: Optional[float] = None
+    gc_optimized: Optional[float] = None
+    optimized_cds: Optional[str] = None
+    error: Optional[str] = None
+
+
+class CodonOptimizationResultsResponse(BaseModel):
+    proteins: list[OptimizedProtein]
+    total: int
+
+
+@router.get("/codon_optimization/results", response_model=CodonOptimizationResultsResponse)
+def codon_optimization_results(
+    user: CurrentUserDep, run_id: str = Query(..., min_length=1)
+) -> CodonOptimizationResultsResponse:
+    if not user.email:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "User email missing from headers")
+    df = codon_pipeline.pull_codon_optimization_results(run_id)
+
+    def _f(v) -> Optional[float]:
+        try:
+            if v is None or (isinstance(v, float) and v != v):  # NaN
+                return None
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    def _s(v) -> Optional[str]:
+        if v is None or (isinstance(v, float) and v != v):
+            return None
+        s = str(v)
+        return s if s and s.lower() not in ("none", "nan") else None
+
+    proteins: list[OptimizedProtein] = []
+    for _, r in df.iterrows():
+        proteins.append(
+            OptimizedProtein(
+                id=str(r.get("id", "")),
+                host=_s(r.get("host")),
+                protein_preserved=_s(r.get("protein_preserved")),
+                n_codons=_f(r.get("n_codons")),
+                n_changed=_f(r.get("n_changed")),
+                pll_naive=_f(r.get("pll_naive")),
+                pll_optimized=_f(r.get("pll_optimized")),
+                pll_gain=_f(r.get("pll_gain")),
+                seq_likelihood_naive=_f(r.get("seq_likelihood_naive")),
+                seq_likelihood_optimized=_f(r.get("seq_likelihood_optimized")),
+                gc_naive=_f(r.get("gc_naive")),
+                gc_optimized=_f(r.get("gc_optimized")),
+                optimized_cds=_s(r.get("optimized_cds")),
+                error=_s(r.get("error")),
+            )
+        )
+    return CodonOptimizationResultsResponse(proteins=proteins, total=len(proteins))

@@ -1,5 +1,6 @@
 import { Tabs } from '@/components/Tabs'
 import { AntibodyDesignTab } from '@/components/AntibodyDesignTab'
+import { CodonOptimizationTab } from '@/components/CodonOptimizationTab'
 import { DeployedModelsButton } from '@/components/DeployedModelsButton'
 import { EnzymeOptimizationTab } from '@/components/EnzymeOptimizationTab'
 import { InverseFoldingTab } from '@/components/InverseFoldingTab'
@@ -45,6 +46,11 @@ export function LargeMoleculePage() {
             id: 'enzyme_optimization',
             label: 'Guided Enzyme Optimization',
             content: <EnzymeOptimizationTab />,
+          },
+          {
+            id: 'codon_optimization',
+            label: 'Codon Optimization',
+            content: <CodonOptimizationTab />,
           },
           {
             id: 'inverse_folding',

@@ -463,6 +463,33 @@ def variant_annotation_search(
     return _runs_response(db.search_variant_annotation(user.email, by, text.strip()))
 
 
+class VariantAnnotationPickerRow(BaseModel):
+    run_id: str
+    run_name: str
+    experiment_name: str
+    # The run's *input* variants table (full chrom/pos/ref/alt set) — the
+    # Variant Scoring input picker points at this.
+    variants_table: str
+    start_time_ms: Optional[int] = None
+
+
+class VariantAnnotationPickerResponse(BaseModel):
+    runs: list[VariantAnnotationPickerRow]
+
+
+@router.get("/variant_annotation/successful", response_model=VariantAnnotationPickerResponse)
+def variant_annotation_successful(user: CurrentUserDep) -> VariantAnnotationPickerResponse:
+    """Completed (annotation_complete) runs — input picker for Variant Scoring."""
+    if not user.email:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "User email missing from headers")
+    return VariantAnnotationPickerResponse(
+        runs=[
+            VariantAnnotationPickerRow(**r)
+            for r in db.list_successful_variant_annotation(user.email)
+        ]
+    )
+
+
 class AnnotationVariant(BaseModel):
     gene: str
     chromosome: str

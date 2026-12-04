@@ -1,5 +1,19 @@
 # Genesis Workbench — Changelog
 
+## Unreleased — CodonFM Codon Optimization (Large Molecule) app UI
+
+Adds the **Codon Optimization** tab to the Large Molecule module: a form (optional input proteins table /
+output table, target expression host, MLflow tracking) that dispatches the `run_codon_optimization` batch
+job, a *Search Past Runs* section (shared `RunSearchSection`), and a result dialog showing each protein's
+optimized DNA coding sequence ranked by **PLL gain** (CodonFM Encodon-5B masked pseudo-log-likelihood — an
+expressibility proxy), with codons-changed, protein-identity, GC% before/after, and copy / FASTA download of
+the optimized CDS. Bridges protein design to a make-able gene by swapping only synonymous codons (protein held
+identical). Follows the batch-workflow pattern end-to-end (dispatcher pre-creates the MLflow run; `job_status`
+drives the progress column; `output_table` tag locates the results). Backend:
+`/api/large_molecule/codon_optimization/{start,search,results}` + a new `codon_optimization` service
+(`start_codon_optimization`/`search_codon_optimization`/`pull_codon_optimization_results`). No serving
+endpoint (batch).
+
 ## Unreleased — CodonFM Variant Scoring (Genomics) app UI
 
 Adds the **Variant Scoring** tab to the Genomics module: a form (optional input variants table / output
@@ -10,6 +24,12 @@ synonymous coding variants that ClinVar lookup can't call. Follows the batch-wor
 (dispatcher pre-creates the MLflow run; `job_status` drives the progress column; `output_table` tag locates
 the results). Backend: `/api/genomics/variant_scoring/{start,search,results}` +
 `start_variant_scoring`/`search_variant_scoring`/`pull_variant_scoring_results`. No serving endpoint (batch).
+
+Also adds a **"Pick a prior run"** input picker (Workbench output→input composability): a source toggle
+(VCF Ingestion ↔ Variant Annotation) + run dropdown that fills the scoring input table from a completed
+upstream run — ingestion → its ingested `output_table`, annotation → the full `variants_table` it annotated.
+New backend `GET /api/genomics/variant_annotation/successful` (+ `list_successful_variant_annotation`); the
+ingestion source reuses the existing `/vcf_ingestion/successful`.
 
 ## v3.1.0 (2026-10-27) — Dependency pinning & cross-cloud portability hardening
 

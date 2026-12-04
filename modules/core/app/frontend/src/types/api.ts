@@ -753,6 +753,40 @@ export type EnzymeDefaultsResponse = {
   default_references: EnzymeRefRow[]
 }
 
+// ─── Codon Optimization (CodonFM / Encodon-5B) ──────────────────────────────
+// Dispatch/search reuse the shared DBRunRow / DBSearchResponse / JobDispatchResponse
+// shapes (defined in the Genomics section above).
+
+export type CodonOptimizationStartRequest = {
+  input_table: string
+  output_table: string
+  host: string
+  mlflow_experiment: string
+  mlflow_run_name: string
+}
+
+export type OptimizedProtein = {
+  id: string
+  host: string | null
+  protein_preserved: string | null
+  n_codons: number | null
+  n_changed: number | null
+  pll_naive: number | null
+  pll_optimized: number | null
+  pll_gain: number | null
+  seq_likelihood_naive: number | null
+  seq_likelihood_optimized: number | null
+  gc_naive: number | null
+  gc_optimized: number | null
+  optimized_cds: string | null
+  error: string | null
+}
+
+export type CodonOptimizationResultsResponse = {
+  proteins: OptimizedProtein[]
+  total: number
+}
+
 // ─── Antibody Design (VHH) ──────────────────────────────────────────────────
 
 export type AntibodyRefRow = { sequence: string }
@@ -1000,6 +1034,16 @@ export type VcfIngestionPickerRow = {
 }
 
 export type VcfIngestionPickerResponse = { runs: VcfIngestionPickerRow[] }
+
+export type VariantAnnotationPickerRow = {
+  run_id: string
+  run_name: string
+  experiment_name: string
+  variants_table: string
+  start_time_ms?: number | null
+}
+
+export type VariantAnnotationPickerResponse = { runs: VariantAnnotationPickerRow[] }
 
 export type VariantAnnotationStartRequest = {
   variants_table: string
