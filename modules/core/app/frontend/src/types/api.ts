@@ -753,6 +753,65 @@ export type EnzymeDefaultsResponse = {
   default_references: EnzymeRefRow[]
 }
 
+// ─── Codon Optimization (CodonFM / Encodon-5B) ──────────────────────────────
+// Dispatch/search reuse the shared DBRunRow / DBSearchResponse / JobDispatchResponse
+// shapes (defined in the Genomics section above).
+
+export type CodonOptimizationStartRequest = {
+  input_table: string
+  output_table: string
+  host: string
+  host_weight: number
+  mlflow_experiment: string
+  mlflow_run_name: string
+}
+
+export type OptimizedProtein = {
+  id: string
+  host: string | null
+  protein_preserved: string | null
+  n_codons: number | null
+  n_changed: number | null
+  pll_naive: number | null
+  pll_optimized: number | null
+  pll_gain: number | null
+  seq_likelihood_naive: number | null
+  seq_likelihood_optimized: number | null
+  gc_naive: number | null
+  gc_optimized: number | null
+  host_weight: number | null
+  cai_naive: number | null
+  cai_optimized: number | null
+  cai_gain: number | null
+  naive_cds: string | null
+  optimized_cds: string | null
+  error: string | null
+}
+
+export type CodonOptimizationResultsResponse = {
+  proteins: OptimizedProtein[]
+  total: number
+}
+
+export type CodonDesignSource = 'antibody' | 'enzyme'
+
+export type CodonDesignRunRow = {
+  run_id: string
+  run_name: string
+  experiment_name: string
+  start_time_ms?: number | null
+}
+
+export type CodonDesignRunsResponse = { runs: CodonDesignRunRow[] }
+
+export type CodonDesignProtein = { id: string; protein_sequence: string }
+
+export type CodonMaterializeResponse = {
+  table: string
+  n: number
+  proteins: CodonDesignProtein[]
+}
+
 // ─── Antibody Design (VHH) ──────────────────────────────────────────────────
 
 export type AntibodyRefRow = { sequence: string }
@@ -1001,6 +1060,16 @@ export type VcfIngestionPickerRow = {
 
 export type VcfIngestionPickerResponse = { runs: VcfIngestionPickerRow[] }
 
+export type VariantAnnotationPickerRow = {
+  run_id: string
+  run_name: string
+  experiment_name: string
+  variants_table: string
+  start_time_ms?: number | null
+}
+
+export type VariantAnnotationPickerResponse = { runs: VariantAnnotationPickerRow[] }
+
 export type VariantAnnotationStartRequest = {
   variants_table: string
   gene_regions: string
@@ -1031,6 +1100,32 @@ export type VariantAnnotationResultsResponse = {
 export type VariantAnnotationDashboardResponse = {
   embed_url: string
   run_name: string | null
+}
+
+// Variant Scoring (CodonFM-CDWT) — POST /api/genomics/variant_scoring/start
+export type VariantScoringStartRequest = {
+  // Blank input_table → the job scores its built-in demo variants (BRAF/EGFR).
+  input_table: string
+  output_table: string
+  mlflow_experiment: string
+  mlflow_run_name: string
+}
+
+export type ScoredVariant = {
+  id: string
+  gene: string | null
+  transcript: string | null
+  strand: string | null
+  ref_codon: string | null
+  alt_codon: string | null
+  codonfm_llr: number | null
+  ref_ll: number | null
+  alt_ll: number | null
+}
+
+export type VariantScoringResultsResponse = {
+  variants: ScoredVariant[]
+  total: number
 }
 
 export type GenomicsDefaultsResponse = {

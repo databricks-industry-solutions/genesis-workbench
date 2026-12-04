@@ -11,6 +11,7 @@
 - [GWAS Analysis](gwas_analysis.md) — Genome-wide association testing between genetic variants and phenotypes using Glow
 - [VCF Ingestion](vcf_ingestion.md) — Convert VCF files to Delta tables for querying and analysis
 - [Variant Annotation](variant_annotation.md) — Annotate variants with ClinVar clinical significance data
+- [Variant Scoring](variant_scoring.md) — Rank coding variants by CodonFM (Encodon-5B-CDWT) predicted impact (ref/alt codon log-likelihood ratio); complements ClinVar annotation for novel/VUS/synonymous variants
 
 ## Large Molecule
 
@@ -21,6 +22,7 @@
 - [RFD4-Proteina Design](rfd4_proteina_design.md) — Generate novel protein backbones + sequences with the NVIDIA×Baker RFD4-Proteina flow-matching model, served on a GPU_XLARGE (1× H100) endpoint via Express env_pack; de-novo monomer design, first-draft target-conditioned (binder/motif) design, and optional LoRA fine-tuning
 - [Antibody Design (VHH)](antibody_design.md) — Generate + reward-optimize single-domain (VHH/nanobody) antibodies against an antigen epitope with RFD4-Proteina (in-process, H100), scored on binding (Boltz ipTM), fold confidence (ESMFold pLDDT), and developability (solubility, half-life, Tm, low immunogenicity)
 - [Vaccine Immunogen Design](vaccine_immunogen.md) — Graft a conserved epitope onto de-novo stable scaffolds with RFD4-Proteina motif-scaffolding (in-process, H100); reward-optimized on epitope-presentation fidelity (motif RMSD), scaffold fold confidence (ESMFold pLDDT), and manufacturability (solubility, Tm, sequence liabilities)
+- [Codon Optimization](codon_optimization.md) — Back-translate a protein to a codon-optimized DNA coding sequence with CodonFM (Encodon-5B); swaps synonymous codons to raise the model's masked pseudo-log-likelihood (expressibility proxy) while preserving the protein exactly — bridges protein design to a make-able gene
 
 ## Small Molecule
 
