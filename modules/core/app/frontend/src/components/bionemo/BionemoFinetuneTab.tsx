@@ -9,7 +9,7 @@ import type { DBRunRow } from '@/types/api'
 
 // Reviewed against bionemo_finetune_esm.yml (serverless GPU_1xA10), notebooks/bionemo_esm_finetune.py
 // and services/bionemo.py. Corrections vs the old subtitle: the encoder is FROZEN (only the MLP head
-// trains, not a full fine-tune), and the "Use LoRA" flag is logged to the run but never applied.
+// trains, not a full fine-tune). The non-functional "Use LoRA" checkbox was removed (never applied).
 const FINETUNE_INFO: ScreenInfo = {
   whatItDoes:
     'Fine-tunes NVIDIA’s ESM-2 protein language model on your labeled sequences. The ESM-2 encoder stays frozen; only a small MLP head is trained on top of it.',
@@ -24,7 +24,6 @@ const FINETUNE_INFO: ScreenInfo = {
     'Train and evaluation CSVs in a UC Volume, each with a sequence column and a target column',
     'ESM variant, task type, steps, micro-batch size, precision',
     'MLP head: dropout, hidden size, target size, learning rate and LR multiplier',
-    'Use LoRA is recorded on the run but not applied: the encoder is always frozen',
   ],
   get: [
     'Fine-tuned weights in the Volume + a bionemo_weights row (ft_id) for inference',
@@ -64,7 +63,6 @@ export function BionemoFinetuneTab() {
   const trainData = trainDataSel || defaults.data?.train_data || ''
   const [evalDataSel, setEvalData] = useState('')
   const evalData = evalDataSel || defaults.data?.evaluation_data || ''
-  const [useLora, setUseLora] = useState(false)
   const [label, setLabel] = useState(`esm2_finetune_${ts()}`)
   const [experiment, setExperiment] = useState('gwb_bionemo_esm2_finetune')
   const [taskType, setTaskType] = useState('regression')
@@ -85,7 +83,7 @@ export function BionemoFinetuneTab() {
         evaluation_data: evalData,
         finetune_label: label,
         experiment_name: experiment,
-        should_use_lora: useLora,
+        should_use_lora: false,
         task_type: taskType,
         num_steps: numSteps,
         micro_batch_size: microBatch,
@@ -121,10 +119,6 @@ export function BionemoFinetuneTab() {
           <Field label="Evaluation data (UC Volume *.csv)" error={evalData && !csvOk(evalData) ? 'Must be /Volumes/…/*.csv' : ''}>
             <Text value={evalData} onChange={setEvalData} placeholder="/Volumes/cat/schema/vol/eval.csv" />
           </Field>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={useLora} onChange={(e) => setUseLora(e.target.checked)} />
-            Use LoRA
-          </label>
           <Field label="Fine-tuning label">
             <Text value={label} onChange={setLabel} placeholder="my-stability-ft" />
           </Field>

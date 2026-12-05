@@ -174,7 +174,7 @@ export function PerturbationTab({ runId }: { runId: string | null }) {
       { id: 'gene_name', header: 'Gene', accessorKey: 'gene_name' },
       {
         id: 'original_expression',
-        header: 'Original',
+        header: 'Unperturbed',
         cell: (ctx) => fmt(ctx.row.original.original_expression),
       },
       {
@@ -480,13 +480,13 @@ function OrigVsPredictedScatter({ rows }: { rows: PerturbationGene[] }) {
           } as any,
         ]}
         layout={{
-          title: { text: 'Original vs Predicted expression', font: { size: 13 } },
+          title: { text: 'Unperturbed vs Predicted expression', font: { size: 13 } },
           height: 400,
           paper_bgcolor: 'rgba(0,0,0,0)',
           plot_bgcolor: 'rgba(0,0,0,0)',
           font: { size: 10 },
           margin: { l: 50, r: 20, t: 40, b: 50 },
-          xaxis: { title: { text: 'Original' }, gridcolor: '#333' },
+          xaxis: { title: { text: 'Unperturbed' }, gridcolor: '#333' },
           yaxis: { title: { text: 'Predicted' }, gridcolor: '#333' },
           showlegend: false,
         }}

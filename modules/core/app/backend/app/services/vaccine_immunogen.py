@@ -2,7 +2,7 @@
 
 Mirrors services/antibody_design.py: launching kicks off the
 `run_vaccine_immunogen_gwb` orchestrator (RFD4-Proteina motif-scaffolding
-in-process on an H100 → reward-weighted loop) which runs for ~1-4 h. The app
+via the rfd4_proteina serving endpoint → reward-weighted loop) which runs for ~1-4 h. The app
 dispatches + searches; results are reviewed via Search Past Runs + the result
 dialog. An immunogen = a stable scaffold protein engineered to present a conserved
 epitope motif in its native 3D conformation (epitope-focused vaccine design).

@@ -13,13 +13,13 @@ const RFD4_INFO: ScreenInfo = {
   whatItDoes:
     'Fine-tunes the NVIDIA×Baker RFD4-Proteina flow-matching protein-design model with a LoRA adapter on its released flow checkpoint, then deploys that adapter onto the rfd4_proteina serving endpoint.',
   howItWorks: [
-    'Load the base flow checkpoint (defaults to the staged flow checkpoint in the Volume)',
+    'Load the base flow checkpoint (the form prefills the staged Volume checkpoint; if cleared, falls back to the public HF bundle nvidia/RFD4-Proteina)',
     'Train a PEFT/LoRA adapter with rfd4-train on the training dir (blank = bundled tutorial set)',
     'Copy the adapter to the Volume and record it as an rfd4_weights row (ft_id) on the MLflow run',
     'Deploy (separate step): Express-register base flow + autoencoder + adapter as a new version of rfd4_proteina and update that endpoint in place',
   ],
   provide: [
-    'Base checkpoint (UC Volume .ckpt); defaults to the staged flow checkpoint',
+    'Base checkpoint (UC Volume .ckpt); prefilled with the staged one, or clear it to use the public HF bundle nvidia/RFD4-Proteina',
     'Training data dir (UC Volume): a parquet manifest + CIFs; blank = bundled tutorial set',
     'rfd4-train experiment preset, max epochs, steps per epoch',
     'Deploy: a completed fine-tune (ft_id) from the list on the right',
@@ -119,7 +119,7 @@ export function Rfd4FinetuneTab() {
 
           <label className="block text-xs">
             <span className="mb-1 block uppercase tracking-wide text-muted-foreground">
-              Base checkpoint (UC volume; blank = staged flow checkpoint)
+              Base checkpoint (UC volume; blank = public HF nvidia/RFD4-Proteina)
             </span>
             <input
               value={pretrainCkpt}

@@ -81,7 +81,7 @@ Three models available via pills selector:
 **Tab:** Single Cell → Cell Type Annotation
 
 - Input: Select a completed processing run
-- Parameters: Cells per cluster (default 10), Neighbors k (default 20)
+- Parameters: Cells per cluster (20, fixed), Neighbors k (default 20)
 - Pipeline: Gene order → align + lognorm → batch embeddings → nearest neighbor search → majority vote
 - Output: Table (Cluster → Predicted Cell Type → Confidence → Top 3 predictions) + UMAP colored by cell type
 - Requires: SCimilarity endpoints deployed and active
@@ -93,7 +93,7 @@ Three models available via pills selector:
 - Parameters: Neighbors k (default 100)
 - Pipeline: Same as annotation but shows full neighbor analysis instead of just cell types
 - Output: Bar charts (neighbor cell type distribution, disease distribution), study sources table, full results table
-- Requires: SCimilarity endpoints deployed and active
+- Requires: a reference embedding endpoint (SCimilarity or TEDDY) + its Vector Search index deployed and active
 
 ### Perturbation Prediction
 **Tab:** Single Cell → Perturbation Prediction

@@ -304,11 +304,10 @@ export function SequenceSearchTab() {
               <button
                 type="button"
                 onClick={() => setShowHelp(true)}
-                className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-border text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                aria-label="About the search and the result columns"
+                className="text-[11px] font-normal text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground"
                 title="What do these columns mean?"
               >
-                i
+                column guide
               </button>
             </h4>
             <span className="text-xs text-muted-foreground">

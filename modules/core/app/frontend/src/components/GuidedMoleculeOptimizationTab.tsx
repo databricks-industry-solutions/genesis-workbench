@@ -319,7 +319,7 @@ export function GuidedMoleculeOptimizationTab() {
             </div>
             <span className="mb-1.5 block text-[11px] text-muted-foreground">
               Resolve a target gene or paste a sequence — it's folded (ESMFold) and DiffDock binding
-              joins the reward. Leave empty for a QED+ADMET-only loop.
+              joins the reward. Leave empty for a QED + ClinTox-only loop.
             </span>
             <SequenceSourceControls onSequence={setTargetSequence} className="mb-1.5" />
             <textarea
@@ -337,7 +337,7 @@ export function GuidedMoleculeOptimizationTab() {
                   {aa > 1000 && (
                     <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300">
                       ⚠ Long target ({aa} aa). Folding (ESMFold) may run out of GPU memory; if it
-                      does, docking is skipped and the run falls back to a QED+ADMET-only loop.
+                      does, docking is skipped and the run falls back to a QED + ClinTox-only loop.
                       Consider docking against just the binding domain (e.g. the catalytic domain)
                       rather than the full-length protein.
                     </div>

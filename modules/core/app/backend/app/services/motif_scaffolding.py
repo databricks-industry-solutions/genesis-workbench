@@ -56,10 +56,11 @@ def hit_proteina_complexa_ame(
 
 
 def _hit_proteinmpnn_full_redesign(pdb_str: str) -> list[str]:
-    """Two-column ProteinMPNN call (`pdb` + `fixed_positions=""`). The
-    empty `fixed_positions` lets MPNN redesign every residue — fine for
-    motif scaffolding because the AME endpoint already preserved the motif
-    geometry; we're only optimising side-chains on the scaffold."""
+    """LEGACY/unused: run_motif_scaffolding now delegates to the shared executor
+    (`genesis_workbench.executor._chain_motif_scaffolding`), which pins the motif
+    residues via ProteinMPNN `fixed_positions` so the redesign can't change the
+    functional motif. This empty-`fixed_positions` helper is kept only for
+    reference and is not on the live path."""
     endpoint_name = get_endpoint_name("ProteinMPNN")
     # ProteinMPNN's PyFunc V8 needs dataframe_records, not dataframe_split.
     w = WorkspaceClient(config=Config(http_timeout_seconds=600))
