@@ -4,12 +4,43 @@ import type { ColumnDef } from '@tanstack/react-table'
 
 import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { PlotlyChart as Plot } from '@/components/PlotlyChart'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import type { DBRunRow, ScoredVariant } from '@/types/api'
 import { cn } from '@/lib/utils'
 
 type PickerSource = 'ingestion' | 'annotation'
+
+// Reviewed against 01_run_variant_scoring.py (Glow-schema input + coding prefilter + cap,
+// and the pick-a-prior-run picker, added 2026-12-04). CodonFM-CDWT runs in-process (batch).
+const VARIANT_SCORING_INFO: ScreenInfo = {
+  whatItDoes:
+    "Scores coding variants by how disruptive CodonFM finds the alternate codon — surfacing novel / VUS / synonymous variants that ClinVar annotation can't call.",
+  howItWorks: [
+    'Resolve each variant to its transcript codon (GENCODE + GRCh38)',
+    'Mask the codon; CodonFM-CDWT scores ref vs alt → log-likelihood ratio (LLR)',
+    'Higher LLR = alt codon less plausible = more likely disruptive',
+    'Rank variants; large tables are pre-filtered to coding exons and capped',
+  ],
+  provide: [
+    'A variants table — native chrom/pos/ref/alt OR a VCF/Glow-ingested table',
+    'OR pick a prior VCF Ingestion / Variant Annotation run; OR blank for a demo set',
+  ],
+  get: [
+    'Variants ranked by CodonFM LLR (gene, transcript, codon + AA change, synonymous flag)',
+    'A ranked-LLR chart + table, with input / coding / scored counts',
+  ],
+  models: [
+    { name: 'CodonFM-CDWT (Encodon-5B)', kind: 'in-process', purpose: 'masked ref/alt codon likelihood for variant effect', io: 'ref/alt codon + context → ref LL, alt LL, LLR' },
+    { name: 'GENCODE + GRCh38', purpose: 'resolve variant → transcript CDS codon', io: 'chrom/pos/ref/alt → transcript, codon, ref/alt codon' },
+  ],
+  runtime: [
+    'Batch — runs as a Databricks Job on an H100 (no serving endpoint)',
+    'Whole-exome tables: restricted to GENCODE chroms + coding exons, capped at max_variants (default 5000)',
+    'Track progress in Search Past Runs below',
+  ],
+}
 
 // Standard genetic code (DNA codons) — lets the result view classify each scored
 // variant as synonymous (same amino acid) vs. missense, the distinction that
@@ -114,14 +145,9 @@ export function VariantScoringTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Score Coding Variants with CodonFM</h3>
-        <p className="text-xs text-muted-foreground">
-          Rank coding variants by CodonFM (Encodon-5B-CDWT) masked ref/alt codon{' '}
-          <strong>log-likelihood ratio</strong> — higher LLR = more disruptive. Complements ClinVar
-          annotation by flagging novel / VUS / <em>synonymous</em> coding variants it can&apos;t call.
-          Leave the input table blank to score a built-in demo set (BRAF V600E, EGFR L858R).
-        </p>
+        <InfoPopover title="Variant Scoring" info={VARIANT_SCORING_INFO} />
       </div>
 
       {hasPickable && (

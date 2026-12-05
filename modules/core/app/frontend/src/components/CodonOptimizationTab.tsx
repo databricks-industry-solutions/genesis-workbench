@@ -4,10 +4,41 @@ import type { ColumnDef } from '@tanstack/react-table'
 
 import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { PlotlyChart as Plot } from '@/components/PlotlyChart'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import type { CodonDesignSource, DBRunRow, OptimizedProtein } from '@/types/api'
 import { cn } from '@/lib/utils'
+
+// Reviewed against 01_run_codon_optimization.py (host alignment + CAI + λ added 2026-12-05):
+// CodonFM runs in-process (batch, no endpoint); host codon-usage is a vendored constant.
+const CODON_INFO: ScreenInfo = {
+  whatItDoes:
+    "Rewrites a protein's DNA coding sequence (synonymous codons only, so the protein is unchanged) to be more expressible — balancing CodonFM's context-aware codon preference with your target host's codon usage.",
+  howItWorks: [
+    'Back-translate the protein to a baseline (naive) CDS',
+    'Score each codon’s synonyms with CodonFM in sequence context',
+    'Blend with host codon usage by weight λ; pick the best synonym (2 passes)',
+    'Verify the protein is identical',
+    'Report masked PLL (model naturalness) + CAI (host adaptation), naive → optimized',
+  ],
+  provide: [
+    'A protein: a table of {id, protein_sequence}, OR pick a prior Antibody / Enzyme design run, OR blank for a demo VHH',
+    'Target host + host weight λ (0 = pure CodonFM, 1 = pure host / max-CAI)',
+  ],
+  get: [
+    'Optimized CDS per protein (copy / FASTA / codon viewer with swapped codons highlighted)',
+    'PLL gain + CAI (naive → optimized), GC%, codons changed, protein-identity check',
+  ],
+  models: [
+    { name: 'CodonFM (Encodon-5B)', kind: 'in-process', purpose: 'context-aware per-codon plausibility (masked LM)', io: 'codon sequence → per-codon log-probs + masked PLL' },
+    { name: 'Host codon usage', kind: 'in-process', purpose: 'host adaptation (CAI); vendored Kazusa fractions', io: 'host → relative adaptiveness w / CAI' },
+  ],
+  runtime: [
+    'Batch — runs as a Databricks Job on an H100 (no serving endpoint)',
+    'Pick a prior design run to carry a designed protein straight in; track in Search Past Runs below',
+  ],
+}
 
 // Dumbbell colors (validated CVD-safe, light+dark): amber = naive (before),
 // blue = optimized (after). Higher PLL = more expressible → optimized sits to
@@ -231,15 +262,9 @@ export function CodonOptimizationTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Codon-Optimize Protein Coding Sequences with CodonFM</h3>
-        <p className="text-xs text-muted-foreground">
-          Back-translate each protein to a codon-optimized DNA coding sequence (CDS) using CodonFM
-          (Encodon-5B). Synonymous codons are swapped to raise the model&apos;s{' '}
-          <strong>masked pseudo-log-likelihood (PLL)</strong> — a sequence-expressibility proxy —{' '}
-          <em>while preserving the protein exactly</em>. Bridges protein design → a make-able gene for
-          cell-based expression. Leave the input table blank to optimize a built-in demo VHH.
-        </p>
+        <InfoPopover title="Codon Optimization" info={CODON_INFO} />
       </div>
 
       <div className="rounded-md border border-border bg-card p-3 text-xs">

@@ -3,11 +3,54 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
 import { DispatchSuccess } from '@/components/DispatchSuccess'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { MolstarViewer } from '@/components/MolstarViewer'
 import { ReadFromVolume } from '@/components/ReadFromVolume'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import type { AntibodyRefRow, DBRunRow } from '@/types/api'
 import { cn } from '@/lib/utils'
+
+// Reviewed against the orchestrator (01_run_antibody_design.py) + utils.py — RFD4 now runs
+// as a serving endpoint (not in-process), Tm = DeepSTABp, immunogenicity = MHCflurry (MHC-I)
+// + HLAIIPred (MHC-II/ADA).
+const ANTIBODY_INFO: ScreenInfo = {
+  whatItDoes:
+    'Designs single-domain antibodies (VHH / nanobodies) that bind a chosen antigen epitope, improving them over several reward-guided rounds.',
+  howItWorks: [
+    'Generate VHH designs aimed at the epitope — RFD4-Proteina',
+    'Number CDRs / framework & gate redesign — anarcii',
+    'Redesign the framework, keeping the CDRs — ProteinMPNN',
+    'Fold each design + self-consistency (scRMSD) — ESMFold',
+    'Co-fold with the antigen for binding — Boltz ipTM',
+    'Score developability — solubility, half-life, Tm, immunogenicity',
+    'Rank by a weighted composite reward → the best seed the next round (repeat ×N)',
+  ],
+  provide: [
+    'Antigen structure (PDB) + epitope residues',
+    'Optional: reference antibody (half-life anchor), # designs, # iterations, reward weights',
+  ],
+  get: [
+    'Ranked VHH candidates (sequence + structure)',
+    'Per-candidate scores + composite-reward trajectory',
+    'Top-K structures + per-residue MHC-II burden for the 3D viewer',
+  ],
+  models: [
+    { name: 'RFD4-Proteina', kind: 'endpoint', purpose: 'generate VHH designs to the epitope', io: 'antigen + epitope → VHH backbones + seqs' },
+    { name: 'anarcii', kind: 'in-process', purpose: 'VHH numbering; gate framework redesign', io: 'VHH seq → IMGT numbering' },
+    { name: 'ProteinMPNN', kind: 'endpoint', purpose: 'redesign framework residues (keep CDRs)', io: 'backbone → sequence' },
+    { name: 'ESMFold', kind: 'endpoint', purpose: 'fold design → structure + pLDDT; scRMSD', io: 'sequence → PDB + mean pLDDT' },
+    { name: 'Boltz', kind: 'endpoint', purpose: 'co-fold antigen + VHH → binding', io: 'antigen + VHH → ipTM' },
+    { name: 'NetSolP', kind: 'endpoint', purpose: 'solubility', io: 'sequence → solubility' },
+    { name: 'PLTNUM', kind: 'endpoint', purpose: 'half-life (anchored to a reference)', io: 'sequence → half-life score' },
+    { name: 'DeepSTABp', kind: 'endpoint', purpose: 'thermostability (Tm)', io: 'sequence → Tm' },
+    { name: 'MHCflurry', kind: 'endpoint', purpose: 'immunogenicity (MHC-I), lower = better', io: 'sequence → presentation burden' },
+    { name: 'HLAIIPred', kind: 'endpoint', purpose: 'MHC-II / anti-drug-antibody risk, lower = better', io: 'sequence → per-residue MHC-II burden' },
+  ],
+  runtime: [
+    'Long-running — runs as a Databricks Job; generation & scoring use GPU serving endpoints',
+    'Track progress in Search Past Runs below',
+  ],
+}
 
 function ts(): string {
   const d = new Date()
@@ -125,16 +168,9 @@ export function AntibodyDesignTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Design VHH Antibodies with Guided Search</h3>
-        <p className="text-xs text-muted-foreground">
-          Generate single-domain (VHH / nanobody) antibodies against an antigen epitope with
-          RFD4-Proteina (in-process on an H100), then iterate: anarcii CDR numbering → ProteinMPNN
-          framework redesign → ESMFold → score every candidate on binding (Boltz ipTM), fold
-          confidence, <em>and</em> developability (solubility, half-life, Tm, low immunogenicity). Each
-          iteration's composite reward biases the next round. Long-running — the orchestrator runs as a
-          Databricks Job; track progress in <strong>Search Past Runs</strong> below.
-        </p>
+        <InfoPopover title="Antibody Design" info={ANTIBODY_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
