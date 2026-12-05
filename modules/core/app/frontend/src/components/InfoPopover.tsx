@@ -66,10 +66,10 @@ export function InfoPopover({ title, info }: { title: string; info: ScreenInfo }
         title="What does this screen do?"
         onClick={() => setOpen((o) => !o)}
         className={cn(
-          'inline-flex h-4 w-4 items-center justify-center rounded-full border text-[10px] font-semibold leading-none',
+          'inline-flex h-[18px] w-[18px] items-center justify-center rounded-full border text-[12px] font-bold leading-none transition-colors',
           open
-            ? 'border-primary bg-primary/10 text-primary'
-            : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground',
+            ? 'border-[#2563eb] bg-[#2563eb] text-white dark:border-[#60a5fa] dark:bg-[#60a5fa] dark:text-[#0a0f1c]'
+            : 'border-[#2563eb]/60 text-[#2563eb] hover:bg-[#2563eb]/10 dark:border-[#60a5fa]/70 dark:text-[#60a5fa] dark:hover:bg-[#60a5fa]/15',
         )}
       >
         i
