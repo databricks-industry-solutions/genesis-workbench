@@ -6,12 +6,45 @@ import { api } from '@/api/client'
 import { ClipboardPaste } from '@/components/ClipboardPaste'
 import { DataTable } from '@/components/DataTable'
 import { DruglikenessPanel, MetricsStrip } from '@/components/DockingMetrics'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { MolstarViewer } from '@/components/MolstarViewer'
 import { RealtimeProgress } from '@/components/RealtimeProgress'
 import { useSseMutation } from '@/hooks/useSseMutation'
 import type { DockingPose, MolecularDockingResponse } from '@/types/api'
 import { StructurePicker } from '@/components/StructurePicker'
 import { cn } from '@/lib/utils'
+
+// Reviewed against routers/small_molecule.py (diffdock/stream) + services/molecular_docking.py.
+// Interactive SSE; two DiffDock serving endpoints called in sequence, the rest computed in-process.
+const DOCKING_INFO: ScreenInfo = {
+  whatItDoes:
+    'Predicts 3D binding poses of a small molecule (SMILES) inside a target protein with DiffDock, ranked by DiffDock confidence.',
+  howItWorks: [
+    'Compute ESM-2 embeddings of the target protein — DiffDock ESM Embeddings endpoint',
+    'Generate and rank N poses with DiffDock, reusing those embeddings',
+    'Per pose: contacts, binding-site residues, buried ligand area (in-process)',
+    'Build Mol* viewers and the ligand druglikeness summary; log to MLflow',
+  ],
+  provide: [
+    'Target protein as PDB (a 6agt chain-A excerpt by default, or pick a structure)',
+    'Ligand SMILES',
+    'Number of poses (1–20)',
+  ],
+  get: [
+    'Ranked poses with DiffDock confidence, contacts, pocket size, and buried area',
+    'Interactive 3D pose viewer (hydrophobicity surface or cartoon + pose) and RDKit druglikeness',
+  ],
+  models: [
+    { name: 'DiffDock ESM Embeddings', kind: 'endpoint', purpose: 'ESM-2 embedding of the target', io: 'protein PDB → embeddings' },
+    { name: 'DiffDock', kind: 'endpoint', purpose: 'generate and score docking poses', io: 'protein PDB + SMILES + embeddings → ranked poses + confidence' },
+    { name: 'RDKit druglikeness', kind: 'in-process', purpose: 'physicochemical summary of the ligand', io: 'SMILES → descriptors' },
+    { name: 'Contact / SASA metrics', kind: 'in-process', purpose: 'contacts, binding-site residues, buried area per pose', io: 'protein PDB + pose → metrics' },
+  ],
+  runtime: [
+    'Interactive — streams progress in the request (not a batch job); runs logged to MLflow under gwb_molecular_docking by default',
+    'DiffDock confidence is a pose-ranking score, not a binding energy — compare poses within a run rather than reading it as affinity',
+  ],
+}
 
 function ts(): string {
   const d = new Date()
@@ -110,22 +143,9 @@ export function MolecularDockingTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Simulate Ligand Binding to a Target</h3>
-        <p className="text-xs text-muted-foreground">
-          Predict 3D binding poses for a protein–ligand complex using{' '}
-          <a
-            href="https://github.com/gcorso/DiffDock"
-            target="_blank"
-            rel="noreferrer"
-            className="text-primary hover:underline"
-          >
-            DiffDock
-          </a>{' '}
-          — a diffusion model that generates and ranks candidate poses with a confidence score.
-          Computes ESM-2 embeddings of the target first, then runs the docking sampler with the
-          embeddings pre-computed (split-endpoint pattern keeps each call under the proxy timeout).
-        </p>
+        <InfoPopover title="Molecular Docking" info={DOCKING_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(320px,420px)_1fr]">

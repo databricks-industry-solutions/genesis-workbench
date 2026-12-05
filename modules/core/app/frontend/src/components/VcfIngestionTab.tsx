@@ -3,7 +3,36 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
 import { RunSearchSection } from '@/components/RunSearchSection'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import type { DBRunRow, VariantCallingPickerRow } from '@/types/api'
+
+// Reviewed against vcf_ingestion_workflow.job.yml + 01_vcf_to_delta.py.
+const VCF_INGESTION_INFO: ScreenInfo = {
+  whatItDoes:
+    'Converts a VCF file (single- or multi-sample) into a Delta table with Glow, so it can be queried and used as input to downstream genomics workflows.',
+  howItWorks: [
+    'Read the VCF with Glow’s VCF reader',
+    'Overwrite the named Delta table with the variants',
+    'Log the row count and output table on the MLflow run; mark ingestion_complete',
+  ],
+  provide: [
+    'A VCF path on a UC Volume, OR pick a completed Variant Calling run to fill it (uses that run’s output VCF)',
+    'Output table name (written under the module’s catalog.schema)',
+    'Experiment and run name',
+  ],
+  get: [
+    'A Delta table catalog.schema.<output table name> in the Glow VCF schema',
+    'Completed ingestions appear in the Variant Annotation “pick a VCF Ingestion run” picker',
+  ],
+  models: [
+    { name: 'Glow VCF reader', kind: 'in-process', purpose: 'parse VCF records into Spark rows', io: 'VCF file → Delta table rows' },
+  ],
+  runtime: [
+    'Batch — runs as a Databricks Job on a single-node CPU cluster (no GPU, no serving endpoint)',
+    'Re-running with an existing output table name overwrites that table',
+    'Track progress in Search Past Runs below',
+  ],
+}
 
 function ts(): string {
   const d = new Date()
@@ -65,13 +94,9 @@ export function VcfIngestionTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Convert a VCF File into a Delta Table</h3>
-        <p className="text-xs text-muted-foreground">
-          Loads a VCF (single- or multi-sample) into a queryable Delta table via Glow. Pick a
-          completed Variant Calling run to auto-fill the VCF path, or type a custom path. The
-          ingested table becomes available to the Variant Annotation workflow's input picker.
-        </p>
+        <InfoPopover title="VCF Ingestion" info={VCF_INGESTION_INFO} />
       </div>
 
       {picker.data && picker.data.runs.length > 0 && (

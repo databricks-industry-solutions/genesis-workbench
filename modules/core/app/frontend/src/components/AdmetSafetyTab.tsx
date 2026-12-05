@@ -1,10 +1,43 @@
 import { useMemo, useState } from 'react'
 
 import { ClipboardPaste } from '@/components/ClipboardPaste'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { RealtimeProgress } from '@/components/RealtimeProgress'
 import { useSseMutation } from '@/hooks/useSseMutation'
 import type { AdmetResponse } from '@/types/api'
 import { cn } from '@/lib/utils'
+
+// Reviewed against routers/small_molecule.py (admet/stream) + services/admet_safety.py:
+// four independent serving-endpoint predictors (3 Chemprop + KERMT), all interactive.
+const ADMET_INFO: ScreenInfo = {
+  whatItDoes:
+    'Scores small molecules (SMILES) for blood-brain-barrier penetration, clinical-trial toxicity, and multi-task ADMET properties, running any subset of predictors.',
+  howItWorks: [
+    'Clean the SMILES list (one molecule per line)',
+    'Call each ticked predictor’s serving endpoint with the same molecule batch',
+    'Collect per-molecule scores; a failed predictor becomes a warning, not an error',
+    'Log params and each prediction set to an MLflow run',
+  ],
+  provide: [
+    'SMILES, one per line (paste, or the example set)',
+    'Predictors to run: BBB, ClinTox, ADMET, and/or KERMT (at least one)',
+    'MLflow experiment + run name',
+  ],
+  get: [
+    'Per molecule: BBB probability, clinical-toxicity probability, ADMET task breakdown, KERMT breakdown',
+    'Warnings for any failed predictor, plus a link to the MLflow run',
+  ],
+  models: [
+    { name: 'Chemprop BBBP', kind: 'endpoint', purpose: 'blood-brain-barrier penetration probability', io: 'SMILES → BBB probability' },
+    { name: 'Chemprop ClinTox', kind: 'endpoint', purpose: 'clinical-trial toxicity (failure) probability', io: 'SMILES → ClinTox probability' },
+    { name: 'Chemprop ADMET', kind: 'endpoint', purpose: 'multi-task ADMET regression', io: 'SMILES → per-task values' },
+    { name: 'KERMT ADMET', kind: 'endpoint', purpose: 'GROVER-based multi-task ADMET, shown side-by-side with Chemprop', io: 'SMILES → per-task values' },
+  ],
+  runtime: [
+    'Interactive — results return in the same request with streamed progress (not a batch job)',
+    'Default MLflow experiment gwb_admet_safety; each predictor set is logged as a JSON artifact',
+  ],
+}
 
 const EXAMPLE_SMILES = `COc(cc1)ccc1C#N
 CC(=O)Oc1ccccc1C(=O)O
@@ -124,13 +157,9 @@ export function AdmetSafetyTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Profile ADMET and Safety Risks</h3>
-        <p className="text-xs text-muted-foreground">
-          Score one or more small molecules across absorption / distribution / metabolism /
-          excretion / toxicity axes using Chemprop D-MPNN models. Predictors are independent —
-          run any subset. Results log to MLflow alongside each prediction set.
-        </p>
+        <InfoPopover title="ADMET & Safety" info={ADMET_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(360px,460px)_1fr]">

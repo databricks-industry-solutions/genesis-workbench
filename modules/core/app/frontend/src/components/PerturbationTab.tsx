@@ -5,12 +5,48 @@ import { PlotlyChart as Plot } from '@/components/PlotlyChart'
 
 import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { NarrativePanel } from '@/components/NarrativePanel'
 import { RealtimeProgress } from '@/components/RealtimeProgress'
 import { clusterOptionLabel } from '@/lib/clusterLabel'
 import { useSseMutation } from '@/hooks/useSseMutation'
 import { ClipboardPaste } from '@/components/ClipboardPaste'
 import type { PerturbationGene, PerturbationResponse } from '@/types/api'
+
+// Reviewed against routers/single_cell.py (/perturbation/stream + /perturbation/narrative),
+// services/scgpt.py and the scGPT perturbation model (03_register_scgpt_perturbation.py).
+// Note: "original" is the model's unperturbed prediction for the cluster mean, not the
+// measured expression; delta = perturbed − unperturbed prediction.
+const PERTURBATION_INFO: ScreenInfo = {
+  whatItDoes:
+    "Predicts how knocking out or overexpressing chosen genes shifts a cluster's average expression profile, using scGPT.",
+  howItWorks: [
+    "Average the cluster's cells into one expression profile",
+    'Run scGPT twice: unperturbed, then with the chosen gene(s) knocked out or overexpressed',
+    'Δ = perturbed − unperturbed prediction, per gene',
+    'Rank genes by |Δ| and flag the top 5% as significantly affected',
+    'An LLM narrative interprets the largest up/down shifts',
+  ],
+  provide: [
+    'A completed processing run and a cluster (from the Analysis tab)',
+    'Genes to perturb — pick from the cluster’s top-expressed markers and/or type custom genes (must be in scGPT’s vocabulary)',
+    'Perturbation type: knockout or overexpress',
+  ],
+  get: [
+    'Per-gene original (unperturbed) vs predicted expression, Δ and |Δ|',
+    'Top-20 signed-Δ bar chart, original-vs-predicted scatter, full results table',
+    'Summary: genes analysed, significant count, max |Δ|, plus the AI interpretation',
+  ],
+  models: [
+    { name: 'scGPT Perturbation', kind: 'endpoint', purpose: 'predict per-gene expression with and without the perturbation', io: 'cluster mean expression + genes + type → per-gene predicted expression' },
+    { name: 'Narrative LLM', kind: 'endpoint', purpose: 'plain-language interpretation of the top shifts (default Claude Opus 4.8)', io: 'top up/down genes → narrative' },
+  ],
+  runtime: [
+    'Interactive — streams live progress; one scGPT endpoint call, no Databricks Job',
+    'Genes outside scGPT’s vocabulary are ignored; if none are recognised the result shows a warning',
+    'In-silico, cluster-average predictions — treat them as hypotheses to test, not measured effects',
+  ],
+}
 
 type PerturbType = 'knockout' | 'overexpress'
 
@@ -170,12 +206,9 @@ export function PerturbationTab({ runId }: { runId: string | null }) {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Predict Gene Perturbation Effects</h3>
-        <p className="text-xs text-muted-foreground">
-          Predict the effect of knocking out or overexpressing one or more genes on the cluster's
-          mean expression profile using scGPT.
-        </p>
+        <InfoPopover title="Perturbation Prediction" info={PERTURBATION_INFO} />
       </div>
       <div className="flex flex-col gap-3 md:flex-row md:items-end">
         <label className="block text-xs">

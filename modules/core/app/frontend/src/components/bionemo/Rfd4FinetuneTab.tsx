@@ -3,8 +3,41 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
 import { DispatchSuccess } from '@/components/DispatchSuccess'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import type { DBRunRow } from '@/types/api'
+
+// Reviewed against rfd4_finetune.yml (serverless GPU_1xH100, client 6), 02_rfd4_finetune.py,
+// 03_rfd4_register_serving.py (Express deploy, GPU_XLARGE) and routers/rfd4.py.
+const RFD4_INFO: ScreenInfo = {
+  whatItDoes:
+    'Fine-tunes the NVIDIA×Baker RFD4-Proteina flow-matching protein-design model with a LoRA adapter on its released flow checkpoint, then deploys that adapter onto the rfd4_proteina serving endpoint.',
+  howItWorks: [
+    'Load the base flow checkpoint (defaults to the staged flow checkpoint in the Volume)',
+    'Train a PEFT/LoRA adapter with rfd4-train on the training dir (blank = bundled tutorial set)',
+    'Copy the adapter to the Volume and record it as an rfd4_weights row (ft_id) on the MLflow run',
+    'Deploy (separate step): Express-register base flow + autoencoder + adapter as a new version of rfd4_proteina and update that endpoint in place',
+  ],
+  provide: [
+    'Base checkpoint (UC Volume .ckpt); defaults to the staged flow checkpoint',
+    'Training data dir (UC Volume): a parquet manifest + CIFs; blank = bundled tutorial set',
+    'rfd4-train experiment preset, max epochs, steps per epoch',
+    'Deploy: a completed fine-tune (ft_id) from the list on the right',
+  ],
+  get: [
+    'LoRA adapter in the Volume + an rfd4_weights row (ft_id) and MLflow run',
+    'After deploy: rfd4_proteina endpoint serving the fine-tuned version',
+  ],
+  models: [
+    { name: 'RFD4-Proteina flow model + AE', kind: 'in-process', purpose: 'base flow-matching design model being adapted with LoRA', io: 'base checkpoint + CIF data → LoRA adapter' },
+    { name: 'rfd4_proteina', kind: 'endpoint', purpose: 'serving endpoint the fine-tuned version is deployed onto', io: 'target PDB + binder/motif spec → designed structures + sequences' },
+  ],
+  runtime: [
+    'Fine-tune runs as a serverless H100 (AI Runtime) job; deploy builds a GPU_XLARGE (1× H100) endpoint, which takes a while',
+    'Blank training data uses the bundled tutorial set, a tiny PLINDER subset: a smoke test, not a real fine-tune',
+    'Track fine-tunes in Search Past Runs; deploy only from a completed run',
+  ],
+}
 
 function ts(): string {
   const d = new Date()
@@ -65,15 +98,9 @@ export function Rfd4FinetuneTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Fine-tune RFD4-Proteina (PEFT / LoRA)</h3>
-        <p className="text-xs text-muted-foreground">
-          Fine-tune the NVIDIA×Baker <strong>RFD4-Proteina</strong> flow-matching design model with a
-          LoRA adapter on the released flow checkpoint, then deploy the fine-tuned version onto the
-          RFD4-Proteina serving endpoint via Express. Runs on a serverless H100. Defaults to the
-          bundled tutorial fine-tune dataset — leave the base checkpoint and training data blank to use
-          the staged defaults.
-        </p>
+        <InfoPopover title="RFD4-Proteina Fine-tune" info={RFD4_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(360px,460px)_1fr]">

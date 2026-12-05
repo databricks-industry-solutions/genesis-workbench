@@ -7,10 +7,50 @@ import { ClipboardPaste } from '@/components/ClipboardPaste'
 import { ClipToggle } from '@/components/ClipToggle'
 import { DataTable } from '@/components/DataTable'
 import { DispatchSuccess } from '@/components/DispatchSuccess'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { PlotlyChart as Plot } from '@/components/PlotlyChart'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import { SequenceSourceControls } from '@/components/SequenceSourceControls'
 import type { DBRunRow, MolOptStatus, MolOptTopKItem, SeedMotif } from '@/types/api'
+
+// Reviewed against routers/small_molecule.py (molecule_optimization/*), services/molecule_optimization.py,
+// and modules/small_molecule/genmol/genmol_v1/notebooks/03_run_molecule_optimization.py.
+// Batch: dispatched as the run_molecule_optimization_gwb Databricks Job. The reward uses ClinTox
+// only (not the full ADMET panel), and DiffDock docking only when a target is supplied.
+const MOLOPT_INFO: ScreenInfo = {
+  whatItDoes:
+    'Grows seed binding-motif scaffolds into candidate molecules with GenMol, keeps the drug-like, low-toxicity ones, and reseeds the next round from the best — optionally rewarding DiffDock binding to a target.',
+  howItWorks: [
+    'Seed with binding-motif scaffolds for the target (or pasted SMILES)',
+    'Generate K candidates per iteration from the seeds — GenMol',
+    'Score each on QED (RDKit) and ClinTox; hard gates: QED ≥ min, ClinTox ≤ max',
+    'Optional: fold the target and dock candidates into the reward — ESMFold + DiffDock',
+    'Reseed from the top parents’ Murcko scaffolds; repeat for N iterations',
+    'Dock the global top-K (best effort) and write the shortlist',
+  ],
+  provide: [
+    'Seed scaffold SMILES (from the target motif list, or pasted)',
+    'Iterations N, candidates per iteration K, parents kept, top-K docked',
+    'Hard gates: minimum QED and maximum ClinTox probability',
+    'Optional target gene or sequence — enables DiffDock binding in the reward',
+  ],
+  get: [
+    'Per-iteration reward trajectory and best-QED history (MLflow metrics)',
+    'Top-K shortlist with QED, ClinTox, reward, and DiffDock confidence (when docked)',
+  ],
+  models: [
+    { name: 'GenMol', kind: 'endpoint', purpose: 'generate candidate molecules from seed fragments', io: 'seed SMILES → candidate SMILES' },
+    { name: 'Chemprop ClinTox', kind: 'endpoint', purpose: 'clinical-toxicity probability (the only ADMET term in the reward)', io: 'SMILES → tox probability' },
+    { name: 'QED (RDKit)', kind: 'in-process', purpose: 'drug-likeness score', io: 'SMILES → QED (0–1)' },
+    { name: 'ESMFold', kind: 'endpoint', purpose: 'fold the target sequence (only when a target is set)', io: 'sequence → PDB' },
+    { name: 'DiffDock ESM Embeddings + DiffDock', kind: 'endpoint', purpose: 'binding-pose confidence vs the target (only when a target is set)', io: 'protein PDB + SMILES → pose confidence' },
+    { name: 'Target motif list', kind: 'in-process', purpose: 'ChEMBL-derived Murcko scaffolds of known binders, as seeds', io: 'gene / sequence → scaffold SMILES' },
+  ],
+  runtime: [
+    'Batch — runs as a Databricks Job; track it and open results under Search past runs',
+    'Docking is best effort: if the target fold/embed fails, the run falls back to a QED + ClinTox-only loop',
+  ],
+}
 
 function ts(): string {
   const d = new Date()
@@ -109,14 +149,9 @@ export function GuidedMoleculeOptimizationTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Guided Molecule Design</h3>
-        <p className="text-xs text-muted-foreground">
-          A design-make-test loop: GenMol grows the seed motif into candidates → each scored on{' '}
-          <strong>QED</strong> + <strong>ADMET</strong> (and <strong>DiffDock binding</strong> when a
-          target structure is given) → the best reseed the next round. Runs as a batch job — track
-          and open results under <strong>Search past runs</strong>.
-        </p>
+        <InfoPopover title="Guided Molecule Optimization" info={MOLOPT_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(340px,440px)_1fr]">

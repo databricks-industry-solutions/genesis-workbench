@@ -4,11 +4,43 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
 import { cn } from '@/lib/utils'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import type { DBRunRow } from '@/types/api'
 import { Field, Section, Select, Text } from './BionemoFinetuneTab'
 
 const TASK_TYPES = ['regression', 'classification']
+
+// Reviewed against bionemo_esm_inference.py and services/bionemo.py. Key fact: "Base Model"
+// attaches a FRESH, UNTRAINED head, so its predictions are only meaningful with a fine-tuned weight.
+const INFERENCE_INFO: ScreenInfo = {
+  whatItDoes:
+    'Scores a CSV of protein sequences with an ESM-2 model, using either a head you fine-tuned earlier or an untrained base-model head.',
+  howItWorks: [
+    'Load ESM-2 (same variant as training) from Hugging Face',
+    'Attach the fine-tuned weights from bionemo_weights (by ft_id), or a fresh untrained head for Base Model',
+    'Embed each sequence in the sequence column and run it through the model',
+    'Write results.csv (your input rows + a predictions column) into the result folder',
+  ],
+  provide: [
+    'Input CSV in a UC Volume with a sequence column (column name is configurable)',
+    'Model: Base Model, or a fine-tuned weight picked from the list',
+    'Result folder in a UC Volume; task type; MLflow experiment and run name',
+  ],
+  get: [
+    'results.csv in the result folder: input columns + predictions',
+    'MLflow run with num_sequences and the results path',
+  ],
+  models: [
+    { name: 'ESM-2 (650M / 3B)', kind: 'in-process', purpose: 'encoder, same variant as the fine-tune', io: 'sequence → mean-pooled embedding' },
+    { name: 'Fine-tuned head', kind: 'in-process', purpose: 'trained head from your fine-tune run (Base Model: untrained)', io: 'embedding → predictions' },
+  ],
+  runtime: [
+    'Base Model predictions come from an untrained head, so they are not meaningful; use a fine-tuned weight for real scores',
+    'Long-running serverless GPU (A10) notebook job; track progress in Search Past Runs',
+    'The View dialog shows the predictions location in the Volume',
+  ],
+}
 
 // Compact timestamp for default run labels (matches the other tabs).
 function ts(): string {
@@ -61,11 +93,10 @@ export function BionemoInferenceTab() {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Run inference with the ESM-2 base model or one of your fine-tuned weights. Input must be a
-        CSV file in a UC Volume; results are written as <code>results.csv</code> into the result
-        folder.
-      </p>
+      <div className="flex items-center gap-1.5">
+        <h3 className="text-sm font-semibold">Run ESM-2 Inference</h3>
+        <InfoPopover title="ESM-2 Inference" info={INFERENCE_INFO} />
+      </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Section title="Model">

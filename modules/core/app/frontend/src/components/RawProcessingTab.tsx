@@ -8,6 +8,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
 import { Dialog } from '@/components/Dialog'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { InProgressBadge } from '@/components/InProgressBadge'
 import { QcSubTab, RawDataSubTab } from '@/components/RunViewSubTabs'
 import { Tabs } from '@/components/Tabs'
@@ -15,6 +16,41 @@ import { WorkflowProgress } from '@/components/WorkflowProgress'
 import { useUserStore } from '@/stores/user'
 import type { SingleCellRun, StartProcessingResponse } from '@/types/api'
 import { cn } from '@/lib/utils'
+
+// Reviewed against routers/single_cell.py (/start), services/single_cell_runs.py (start_job)
+// and the scanpy / rapids-singlecell orchestrator notebooks (analyze_single_h5ad.py).
+// Batch: dispatched as a Databricks Job. Clustering is Louvain in scanpy (the notebook's
+// "leiden" comment is stale) and Leiden in rapids-singlecell.
+const RAW_PROCESSING_INFO: ScreenInfo = {
+  whatItDoes:
+    'Turns a raw .h5ad single-cell dataset into a QC-filtered, clustered, UMAP-embedded run with marker genes, logged to MLflow.',
+  howItWorks: [
+    'QC metrics, then filter cells (min genes, max genes, % mito) and genes (min cells)',
+    'Normalise to the target sum and log1p-transform',
+    'Select highly variable genes, then PCA (rapids-singlecell scales first)',
+    'Build the neighbour graph and cluster — Louvain (scanpy) or Leiden (rapids-singlecell)',
+    'UMAP for visualisation; optional diffusion pseudotime (diffmap + dpt)',
+    'Wilcoxon marker genes per cluster; log parameters, metrics and outputs to MLflow',
+  ],
+  provide: [
+    'An .h5ad file in a Unity Catalog Volume (/Volumes/…)',
+    'Mode: scanpy (CPU) or rapids-singlecell (GPU)',
+    'Gene-name column (or species, for Ensembl mapping), QC / normalisation / HVG / PCA / cluster settings, optional pseudotime, MLflow experiment + run name',
+  ],
+  get: [
+    'A Databricks Job run link, and an MLflow run that appears in Search Past Runs',
+    'Marker genes, UMAP, QC plots and markers_flat.parquet (plus pseudotime if enabled), ready for the Analysis tab',
+  ],
+  models: [
+    { name: 'scanpy', kind: 'in-process', purpose: 'QC, normalisation, HVG, PCA, neighbours, Louvain clustering, UMAP, Wilcoxon markers (CPU)', io: '.h5ad → clustered AnnData + markers' },
+    { name: 'rapids-singlecell', kind: 'in-process', purpose: 'GPU equivalents of the same steps, with Leiden clustering', io: '.h5ad → clustered AnnData + markers (GPU)' },
+  ],
+  runtime: [
+    'Batch — runs as a Databricks Job (scanpy on CPU, rapids-singlecell on GPU); no serving endpoint',
+    'Starting a run returns a job link immediately; the run shows in Search Past Runs as it starts',
+    'View stays disabled until a run reaches complete',
+  ],
+}
 
 const FormSchema = z.object({
   mode: z.enum(['scanpy', 'rapids-singlecell']),
@@ -141,11 +177,10 @@ function RunNewAnalysisForm() {
       className="space-y-6"
     >
       <header>
-        <h3 className="text-sm font-semibold">Start a new processing run</h3>
-        <p className="text-xs text-muted-foreground">
-          Dispatches the scanpy or rapids-singlecell job. Pre-creates the MLflow run so it
-          shows up in Search Past Runs immediately.
-        </p>
+        <div className="flex items-center gap-1.5">
+          <h3 className="text-sm font-semibold">Start a new processing run</h3>
+          <InfoPopover title="Raw Processing" info={RAW_PROCESSING_INFO} />
+        </div>
       </header>
 
       <Field label="Analysis mode">

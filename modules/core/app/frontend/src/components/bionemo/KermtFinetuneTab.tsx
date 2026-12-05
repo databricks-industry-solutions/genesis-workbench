@@ -2,8 +2,42 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import type { DBRunRow } from '@/types/api'
+
+// Reviewed against kermt_finetune.yml (serverless GPU_1xA10), 02_kermt_finetune.py,
+// 03_kermt_register_serving.py and routers/kermt.py. The notebook header's "classic A10
+// cluster" note is stale: the bundle runs the job on serverless GPU.
+const KERMT_INFO: ScreenInfo = {
+  whatItDoes:
+    'Fine-tunes NVIDIA BioNeMo KERMT, a graph neural network for small-molecule property prediction, on your SMILES + target data, then deploys it as the kermt_admet endpoint that the ADMET & Safety tab calls next to Chemprop.',
+  howItWorks: [
+    'Fine-tune KERMT on the train CSV, then report the held-out test metric (AUC for classification, MAE for regression)',
+    'Record the checkpoint as a kermt_weights row (ft_id) and mark the MLflow run complete',
+    'Deploy (separate step): wrap the checkpoint as an MLflow PyFunc on the plain-RDKit path, fit a per-task Platt calibration (classification)',
+    'Register to Unity Catalog and serve it as a GPU endpoint (SMILES → per-task predictions)',
+  ],
+  provide: [
+    'Train, validation and test CSVs in a UC Volume with a smiles column and your target column(s); defaults to the TDC ClinTox sample',
+    'Target column(s), task type, epochs, batch size, FFN hidden size',
+    'Deploy: a completed fine-tune (ft_id) from the list on the right',
+  ],
+  get: [
+    'Fine-tuned KERMT checkpoint in the Volume + a kermt_weights row (ft_id)',
+    'MLflow run with test_auc (classification) or test_mae (regression)',
+    'After deploy: the kermt_admet serving endpoint, used by the ADMET & Safety tab',
+  ],
+  models: [
+    { name: 'KERMT (GROVER-based GNN)', kind: 'in-process', purpose: 'base model fine-tuned on your data', io: 'SMILES graph → per-task prediction' },
+    { name: 'kermt_admet', kind: 'endpoint', purpose: 'deployed fine-tuned KERMT, queried by ADMET & Safety', io: 'smiles[] → predictions [{task: value}]' },
+  ],
+  runtime: [
+    'Fine-tune is a long-running serverless GPU (A10) job; deploy builds a GPU serving endpoint, which takes a while',
+    'Track fine-tunes in Search Past Runs; deploy only from a completed run',
+    'Data paths must be .csv files under /Volumes/…',
+  ],
+}
 
 function ts(): string {
   const d = new Date()
@@ -72,14 +106,9 @@ export function KermtFinetuneTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Fine-tune KERMT for ADMET / Toxicity</h3>
-        <p className="text-xs text-muted-foreground">
-          Fine-tune NVIDIA-BioNeMo <strong>KERMT</strong> (Kinetic GROVER Multi-Task, a graph
-          neural network for small-molecule property prediction) on a SMILES + target dataset, then
-          deploy it as a serving endpoint that the ADMET &amp; Safety tab can call side-by-side with
-          Chemprop. Defaults to the bundled TDC ClinTox sample.
-        </p>
+        <InfoPopover title="KERMT Fine-tune" info={KERMT_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(360px,460px)_1fr]">
