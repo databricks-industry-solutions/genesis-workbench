@@ -1,8 +1,8 @@
 """Vaccine Immunogen Design — fine-tune-free generative design workflow.
 
 Thin FastAPI layer over `app.services.vaccine_immunogen`. Launching dispatches the
-`run_vaccine_immunogen_gwb` orchestrator (RFD4-Proteina motif-scaffolding in-process
-on an H100 → reward-weighted loop) which runs for ~1-4 h; results are reviewed via
+`run_vaccine_immunogen_gwb` orchestrator (RFD4-Proteina motif-scaffolding via the
+rfd4_proteina serving endpoint → reward-weighted loop) which runs for ~1-4 h; results are reviewed via
 Search Past Runs + the result dialog (batch-workflow pattern, same shape as Antibody
 Design). The orchestrator job id + the app SP's CAN_MANAGE_RUN grant are provisioned
 by the vaccine_immunogen module deploy (`register_vaccine_immunogen_job.py`).

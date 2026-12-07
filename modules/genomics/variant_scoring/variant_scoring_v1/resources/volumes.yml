@@ -1,0 +1,11 @@
+resources:
+  volumes:
+    # Processed GENCODE transcript table (via NVIDIA data_scripts/process_gtf.py) used to map genomic
+    # variants to transcript CDS + codon. The CDWT weights live in the codonfm submodule's Volume; the
+    # GRCh38 FASTA is reused from gwas_reference — neither is created here.
+    variant_scoring_reference_volume:
+      catalog_name: ${var.core_catalog_name}
+      schema_name: ${var.core_schema_name}
+      name: ${var.ref_volume}
+      volume_type: MANAGED
+      comment: Processed GENCODE transcript annotations for CodonFM variant scoring.

@@ -280,7 +280,8 @@ strategy = make_strategy(strategy_name, temperature=resampling_temperature)
 # RFD4 generation now runs on the `rfd4_proteina` serving endpoint (AI Gateway + inference tables)
 # instead of loading the model in-process — see utils.generate_scaffold / generate_via_rfd4_endpoint.
 # The endpoint has the weights baked in, so the orchestrator no longer loads RFD4, needs a GPU, or an
-# HF token here (job compute is slimmed to CPU in the GPU->CPU follow-on).
+# HF token here. (The job still runs on GPU_1xH100 per run_vaccine_immunogen.yml; slimming it to
+# CPU now that RFD4 is endpoint-served is a possible future optimization, not yet done.)
 print("Warming developability endpoints...")
 print(warmup_developability_endpoints(dev_user_prefix=dev_user_prefix))
 

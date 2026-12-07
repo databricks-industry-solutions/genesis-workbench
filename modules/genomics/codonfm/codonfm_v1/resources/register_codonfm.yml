@@ -1,0 +1,74 @@
+resources:
+  jobs:
+    codonfm_register:
+      name: codonfm_register
+      email_notifications:
+        on_success:
+          - ${var.current_user}
+        on_failure:
+          - ${var.current_user}
+      notification_settings:
+        no_alert_for_skipped_runs: true
+        no_alert_for_canceled_runs: true
+
+      tasks:
+        # Stage the ~19 GB Encodon-5B weights to the model Volume ONCE, at deploy time, on serverless CPU
+        # (no GPU needed to download). Downloads to local disk — HF/xet multipart writes can't target the
+        # FUSE Volume directly — then sequential-copies to the Volume + writes a .codonfm_complete marker.
+        # Idempotent (no-op if marked).
+        - task_key: stage_weights
+          max_retries: 1
+          environment_key: cpu_env
+          notebook_task:
+            notebook_path: ../notebooks/stage_codonfm.py
+            source: WORKSPACE
+          timeout_seconds: 7200
+          health:
+            rules:
+              - metric: RUN_DURATION_SECONDS
+                op: GREATER_THAN
+                value: 5400
+
+        # Register-only: persist the run_codonfm job id, grant app permissions (job + Volume READ),
+        # register the 'codonfm' batch model. Independent of staging (quick SQL/registration).
+        - task_key: register_run_job
+          max_retries: 0
+          environment_key: cpu_env
+          notebook_task:
+            notebook_path: ../notebooks/register_codonfm_job.py
+            source: WORKSPACE
+          health:
+            rules:
+              - metric: RUN_DURATION_SECONDS
+                op: GREATER_THAN
+                value: 600
+
+      parameters:
+        - name: catalog
+          default: ${var.core_catalog_name}
+        - name: schema
+          default: ${var.core_schema_name}
+        - name: model_volume
+          default: ${var.model_volume}
+        - name: user_email
+          default: ${var.current_user}
+        - name: sql_warehouse_id
+          default: ${var.sql_warehouse_id}
+        - name: run_codonfm_job_id
+          default: ${resources.jobs.codonfm.id}
+        - name: databricks_app_names
+          default: genesis-workbench:mcp-genesis-workbench
+        - name: hf_repo
+          default: ${var.hf_repo}
+        - name: hf_weights_file
+          default: ${var.hf_weights_file}
+
+      environments:
+        - environment_key: cpu_env
+          spec:
+            client: '4'
+
+      tags: ${var.common_resource_tags}
+
+      queue:
+        enabled: true

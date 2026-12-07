@@ -6,8 +6,41 @@ import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
 import { PlotlyChart as Plot } from '@/components/PlotlyChart'
 import { RunSearchSection } from '@/components/RunSearchSection'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import type { AnnotationVariant, DBRunRow, VcfIngestionPickerRow } from '@/types/api'
 import { cn } from '@/lib/utils'
+
+// Reviewed against variant_annotation_workflow.job.yml + 01_spike / 02_filter_and_annotate / 03_save_results.
+// ClinVar is a reference table loaded once at module setup (00_download_clinvar), NOT a per-run input.
+const VARIANT_ANNOTATION_INFO: ScreenInfo = {
+  whatItDoes:
+    'Annotates an ingested variants table against ClinVar (GRCh38) and a gene panel, and lists the variants ClinVar calls Pathogenic or Likely pathogenic.',
+  howItWorks: [
+    'Optionally union a known-pathogenic VCF into the variants (spike-in, demo only)',
+    'Restrict variants to the chosen gene panel (ACMG SF v3.2 spatial join, BRCA1/BRCA2, or custom regions)',
+    'Join to the ClinVar table on chrom / pos / ref / alt to pull clinical significance',
+    'Keep Pathogenic / Likely pathogenic hits and enrich them with disease context',
+  ],
+  provide: [
+    'An ingested variants table (catalog.schema.table), OR pick a completed VCF Ingestion run to fill it',
+    'Gene panel: ACMG SF v3.2 (81 genes), BRCA1 + BRCA2, or custom JSON gene regions',
+    'Optional pathogenic VCF to spike in (pre-filled with the BRCA demo file; clear it for a real annotation)',
+  ],
+  get: [
+    'A per-run table of pathogenic / likely-pathogenic variants with gene, ClinVar significance, and disease / ACMG category',
+    'Inline charts (genes by significance, ACMG category) and summary counts',
+    'Completed runs feed the Variant Scoring input picker',
+  ],
+  models: [
+    { name: 'ClinVar GRCh38', purpose: 'clinical significance per variant (reference table)', io: 'chrom / pos / ref / alt → CLNSIG, disease' },
+    { name: 'ACMG SF v3.2 panel', purpose: '81 medically actionable genes (BED → gene table)', io: 'gene regions → overlapping variants' },
+  ],
+  runtime: [
+    'Batch — runs as a Databricks Job on a single-node CPU cluster (no GPU, no serving endpoint)',
+    'The spike-in VCF is a demo convenience; clear it for a real, un-spiked annotation',
+    'Track progress in Search Past Runs below',
+  ],
+}
 
 function ts(): string {
   const d = new Date()
@@ -85,13 +118,9 @@ export function VariantAnnotationTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Annotate Variants with Clinical Significance</h3>
-        <p className="text-xs text-muted-foreground">
-          Annotate an ingested variants table against a pathogenic-variant VCF (e.g. ClinVar)
-          and a gene panel. ACMG SF v3.2 panel is selectable as a built-in; switch to{' '}
-          <code>custom</code> to supply a JSON list of gene regions.
-        </p>
+        <InfoPopover title="Variant Annotation" info={VARIANT_ANNOTATION_INFO} />
       </div>
 
       {picker.data && picker.data.runs.length > 0 && (

@@ -1,11 +1,42 @@
 import { useState } from 'react'
 
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { MolstarViewer } from '@/components/MolstarViewer'
 import { RealtimeProgress } from '@/components/RealtimeProgress'
 import { SequenceSourceControls } from '@/components/SequenceSourceControls'
 import { useSseMutation } from '@/hooks/useSseMutation'
 import { useUserStore } from '@/stores/user'
 import type { ProteinDesignResponse } from '@/types/api'
+
+// Reviewed against the shared executor chain `protein_design` (genesis_workbench/executor.py):
+// ESMFold → reindex → RFDiffusion (inpainting) ×N → ProteinMPNN → ESMFold each design.
+const PROTEIN_DESIGN_INFO: ScreenInfo = {
+  whatItDoes:
+    'Redesigns a chosen stretch of a protein sequence: the bracketed region is rebuilt as new backbone scaffolds and re-sequenced, and each design is re-folded to check it.',
+  howItWorks: [
+    'Fold the original sequence with ESMFold (baseline structure)',
+    'Inpaint the [bracketed] region as RFDiffusion backbones (1–4 scaffolds)',
+    'Redesign each backbone’s sequence with ProteinMPNN',
+    'Re-fold every designed sequence with ESMFold; align all designs to the original fold',
+  ],
+  provide: [
+    'A protein sequence with the region to redesign in [square brackets], e.g. MKT[AYIAK]QRQ',
+    'Number of RFDiffusion scaffolds, MLflow experiment + run name',
+  ],
+  get: [
+    'Aligned 3D viewer of the original fold and each designed structure',
+    'MLflow run recording the design parameters and outputs',
+  ],
+  models: [
+    { name: 'ESMFold', kind: 'endpoint', purpose: 'fold the original and each design', io: 'sequence → PDB + pLDDT' },
+    { name: 'RFDiffusion', kind: 'endpoint', purpose: 'inpaint the bracketed span as new backbones', io: 'PDB + span → backbone PDB' },
+    { name: 'ProteinMPNN', kind: 'endpoint', purpose: 'design a sequence for each backbone', io: 'backbone PDB → sequence' },
+  ],
+  runtime: [
+    'Interactive — streams progress per stage (fold → RFDiffusion → ProteinMPNN → re-fold)',
+    'Every stage is a GPU serving endpoint call; the first call can cold-start',
+  ],
+}
 
 const DEFAULT_SEQUENCE =
   'MAQVKLQESGGGLVQPGGSLRLSCASSVPIFAITVMGWYRQAPGKQRELVAGIKRSGD[TNYADS]VKGRFTISRDDAKNTVFLQMNSLTTEDTAVYYCNAQILSWMGGTDYWGQGTQVTVSSGQAGQ'
@@ -54,13 +85,9 @@ export function ProteinDesignTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Redesign a Masked Sequence Region</h3>
-        <p className="text-xs text-muted-foreground">
-          Mask a region with <code>[brackets]</code>. The pipeline folds the original sequence,
-          inpaints the masked region with RFDiffusion, then redesigns sequences with ProteinMPNN
-          and validates each by re-folding with ESMFold. Logs every step to MLflow.
-        </p>
+        <InfoPopover title="Protein Design" info={PROTEIN_DESIGN_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(320px,420px)_1fr]">

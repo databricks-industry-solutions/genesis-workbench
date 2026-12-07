@@ -3,10 +3,43 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
 import { AlphaFoldSearchResults } from '@/components/AlphaFoldPanel'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { MolstarViewer } from '@/components/MolstarViewer'
 import { SequenceSourceControls } from '@/components/SequenceSourceControls'
 import { WorkflowProgress } from '@/components/WorkflowProgress'
 import { cn } from '@/lib/utils'
+
+// Reviewed against routers/large_molecule.py (/esmfold, /boltz are sync endpoint calls that also log
+// to MLflow; /alphafold/* starts the OpenFold3 batch job) + services/protein.py (hit_boltz uses msa=mmseqs).
+const STRUCTURE_PREDICTION_INFO: ScreenInfo = {
+  whatItDoes:
+    'Predicts the 3D structure of a protein from its sequence, with a choice of three models.',
+  howItWorks: [
+    'Pick a model — ESMFold or Boltz (synchronous endpoints) or OpenFold3 (batch job)',
+    'Boltz folds with an MSA from the ColabFold / MMseqs2 server (the default, needed for accurate folds)',
+    'OpenFold3 optionally uses the same ColabFold MSA (“Use MSA” toggle)',
+    'The predicted PDB opens in the 3D viewer; ESMFold and Boltz runs are also logged to MLflow',
+  ],
+  provide: [
+    'A protein sequence (one-letter code), resolved from a gene, or pasted from the Clipboard',
+    'OpenFold3 only: complexes with chains separated by “:”',
+    'MLflow experiment + run name; OpenFold3: the Use-MSA toggle',
+  ],
+  get: [
+    'Predicted structure (PDB) in the 3D viewer — ESMFold and Boltz show it right away',
+    'OpenFold3: a run listed under Search Past Runs, with its structure once complete',
+  ],
+  models: [
+    { name: 'ESMFold', kind: 'endpoint', purpose: 'fast single-sequence structure prediction', io: 'sequence → PDB' },
+    { name: 'Boltz', kind: 'endpoint', purpose: 'structure prediction with an MSA (ColabFold / MMseqs2)', io: 'sequence → PDB' },
+    { name: 'OpenFold3', kind: 'in-process', purpose: 'high-accuracy fold in a batch job (serverless H100)', io: 'sequence (+ MSA) → PDB' },
+  ],
+  runtime: [
+    'ESMFold and Boltz are synchronous endpoint calls — the first call after idle may cold-start',
+    'OpenFold3 is a batch job, typically a few minutes; find it under Search Past Runs',
+    'Single-sequence Boltz folds come out unphysically extended, so the MSA is on by default',
+  ],
+}
 
 const MODELS = ['ESMFold', 'Boltz', 'OpenFold3'] as const
 type Model = (typeof MODELS)[number]
@@ -80,7 +113,10 @@ export function StructurePredictionTab() {
 
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-semibold">Predict 3D Structure from Sequence</h3>
+      <div className="flex items-center gap-1.5">
+        <h3 className="text-sm font-semibold">Predict 3D Structure from Sequence</h3>
+        <InfoPopover title="Protein Structure Prediction" info={STRUCTURE_PREDICTION_INFO} />
+      </div>
 
       <div className="flex flex-wrap gap-2">
         {MODELS.map((m) => (

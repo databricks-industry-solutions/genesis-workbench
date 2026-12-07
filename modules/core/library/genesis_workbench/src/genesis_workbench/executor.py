@@ -47,10 +47,13 @@ def _esmfold_pdb(w: WorkspaceClient, seq: str) -> str:
     return w.serving_endpoints.query(name=ep, inputs=[seq]).predictions[0]
 
 
-def _proteinmpnn_seqs(w: WorkspaceClient, pdb: str) -> list[str]:
+def _proteinmpnn_seqs(w: WorkspaceClient, pdb: str, fixed_positions: str = "") -> list[str]:
+    """Redesign a backbone's sequence. `fixed_positions` is a JSON string
+    {chain: [1-indexed residue numbers]}; listed positions keep their input AA
+    identity (empty = redesign everything)."""
     ep = get_endpoint_name_for_uc_model("proteinmpnn")
     preds = w.serving_endpoints.query(
-        name=ep, dataframe_records=[{"pdb": pdb, "fixed_positions": ""}]
+        name=ep, dataframe_records=[{"pdb": pdb, "fixed_positions": fixed_positions}]
     ).predictions
     if isinstance(preds, dict) and "predictions" in preds:
         preds = preds["predictions"]
@@ -398,9 +401,58 @@ def _resolve_pdb_content(w, value) -> str:
     return s
 
 
+_THREE_TO_ONE = {
+    "ALA": "A", "ARG": "R", "ASN": "N", "ASP": "D", "CYS": "C", "GLN": "Q", "GLU": "E",
+    "GLY": "G", "HIS": "H", "ILE": "I", "LEU": "L", "LYS": "K", "MET": "M", "PHE": "F",
+    "PRO": "P", "SER": "S", "THR": "T", "TRP": "W", "TYR": "Y", "VAL": "V",
+}
+
+
+def _pdb_chain_sequences(pdb: str) -> dict[str, str]:
+    """{chain_id: one-letter sequence} from CA ATOM records, residue order preserved."""
+    out: dict[str, list[str]] = {}
+    seen: dict[str, set[str]] = {}
+    for line in pdb.splitlines():
+        if line[:4] != "ATOM" or line[12:16].strip() != "CA":
+            continue
+        chain = (line[21].strip() or "A")
+        key = line[22:27]  # resSeq + insertion code
+        s = seen.setdefault(chain, set())
+        if key in s:
+            continue
+        s.add(key)
+        out.setdefault(chain, []).append(_THREE_TO_ONE.get(line[17:20].strip(), "X"))
+    return {c: "".join(aas) for c, aas in out.items()}
+
+
+def _motif_fixed_positions(motif_pdb: str, scaffold_pdb: str, motif_chain: str) -> str:
+    """ProteinMPNN `fixed_positions` JSON ({chain: [1-indexed positions]}) that
+    pins the motif residues so an MPNN redesign keeps the functional motif's
+    sequence. Locates the motif by finding its residue sequence inside the
+    scaffold chain. Returns '' (redesign-all, prior behaviour) if the motif
+    can't be located uniquely — a safe fallback, never a wrong pin."""
+    try:
+        motif_chains = _pdb_chain_sequences(motif_pdb)
+        scaf_chains = _pdb_chain_sequences(scaffold_pdb)
+        if not motif_chains or not scaf_chains:
+            return ""
+        motif_seq = motif_chains.get(motif_chain) or max(motif_chains.values(), key=len)
+        if len(motif_seq) < 3:
+            return ""
+        scaf_chain, scaf_seq = max(scaf_chains.items(), key=lambda kv: len(kv[1]))
+        idx = scaf_seq.find(motif_seq)
+        if idx < 0 or scaf_seq.find(motif_seq, idx + 1) != -1:
+            return ""  # not found, or ambiguous (multiple matches)
+        return json.dumps({scaf_chain: list(range(idx + 1, idx + 1 + len(motif_seq)))})
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _chain_motif_scaffolding(w, inputs, params, progress=None) -> dict:
     """Proteina-Complexa-AME scaffold generation (+ optional ProteinMPNN
-    optimisation + ESMFold validation) preserving a functional motif."""
+    optimisation + ESMFold validation) preserving a functional motif. When the
+    optional ProteinMPNN step runs, the motif residues are pinned via
+    fixed_positions so the redesign can't change the functional motif."""
     p, ins = params or {}, inputs or {}
     motif_pdb = ins.get("motif_pdb")
     if not motif_pdb:
@@ -420,7 +472,11 @@ def _chain_motif_scaffolding(w, inputs, params, progress=None) -> dict:
         if optimize:
             _emit(progress, 35 + int((i + 1) / max(len(rows), 1) * 25), f"Optimising sequence {i + 1}/{len(rows)} (ProteinMPNN)")
             try:
-                seqs = _proteinmpnn_seqs(w, str(r.get("pdb_output", "")))
+                pdb_out = str(r.get("pdb_output", ""))
+                fp = _motif_fixed_positions(motif_pdb, pdb_out, str(p.get("target_chain", "B") or "B"))
+                if not fp:
+                    logger.info("motif scaffolding: motif not uniquely located in scaffold %d; redesigning all residues", i + 1)
+                seqs = _proteinmpnn_seqs(w, pdb_out, fixed_positions=fp)
                 mpnn_seq = seqs[0] if seqs else None
             except Exception as e:  # noqa: BLE001
                 logger.info("motif proteinmpnn failed: %s", e)

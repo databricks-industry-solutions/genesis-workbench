@@ -8,10 +8,41 @@ import { MaterialIcon } from '@/components/MaterialIcon'
 import { MolstarViewer } from '@/components/MolstarViewer'
 import { SequenceSourceControls } from '@/components/SequenceSourceControls'
 import { useClipboard } from '@/stores/clipboard'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { RealtimeProgress } from '@/components/RealtimeProgress'
 import { useSseMutation } from '@/hooks/useSseMutation'
 import type { BinderDesign, BinderDesignResponse } from '@/types/api'
 import { cn } from '@/lib/utils'
+
+// Reviewed against routers/large_molecule.py (/binder_design/stream) + services/protein_binder_design.py
+// (ESMFold target fold → Proteina-Complexa Binder endpoint → optional ESMFold validation).
+const BINDER_DESIGN_INFO: ScreenInfo = {
+  whatItDoes:
+    'Designs novel protein binders against a target you supply, then ranks them and optionally re-folds each one to check it folds.',
+  howItWorks: [
+    'Target given as a sequence → fold it with ESMFold to get a target PDB (skipped when you give a PDB)',
+    'Generate binders against the target with Proteina-Complexa, steered by optional hotspot residues',
+    'Optionally re-fold each binder with ESMFold to validate it',
+    'Rank designs by the Proteina-Complexa reward',
+  ],
+  provide: [
+    'A target: a PDB (+ chain ID) or a target sequence',
+    'Binder length range, # samples, optional hotspot residues, validate-with-ESMFold toggle',
+    'MLflow experiment + run name',
+  ],
+  get: [
+    'Ranked binder designs — sequence, reward, ESMFold-validated flag',
+    'Mol* viewer of each binder alone or with the target; designs logged to MLflow',
+  ],
+  models: [
+    { name: 'ESMFold', kind: 'endpoint', purpose: 'fold the target sequence; validate each binder', io: 'sequence → PDB' },
+    { name: 'Proteina-Complexa Binder', kind: 'endpoint', purpose: 'generate binders against the target', io: 'target PDB + hotspots → binder seqs + PDBs + reward' },
+  ],
+  runtime: [
+    'Interactive — streams progress through fold → generate → validate',
+    'Runs on GPU serving endpoints; the first call can cold-start, and more samples take longer',
+  ],
+}
 
 type InputMode = 'sequence' | 'pdb'
 type ViewMode = 'with_target' | 'binder_only'
@@ -180,14 +211,9 @@ export function ProteinBinderDesignTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Design Binders Against a Target</h3>
-        <p className="text-xs text-muted-foreground">
-          Design novel protein binders against a target. The pipeline takes a target PDB (or folds
-          a target sequence first via ESMFold), generates binder candidates with Proteina-Complexa
-          conditioned on the target + optional hotspot residues, then optionally re-folds each
-          binder with ESMFold to verify the design folds.
-        </p>
+        <InfoPopover title="Protein Binder Design" info={BINDER_DESIGN_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(360px,460px)_1fr]">

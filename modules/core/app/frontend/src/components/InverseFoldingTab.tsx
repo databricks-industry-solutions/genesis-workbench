@@ -2,8 +2,38 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { MolstarViewer } from '@/components/MolstarViewer'
 import { WorkflowProgress } from '@/components/WorkflowProgress'
+
+// Reviewed against routers/large_molecule.py (/inverse_folding → ProteinMPNN only) and the tab's
+// on-select ESMFold fold (api.esmfold on the chosen design). Interactive, no batch job.
+const INVERSE_FOLDING_INFO: ScreenInfo = {
+  whatItDoes:
+    'Given a protein backbone (PDB), designs amino-acid sequences predicted to fold into that structure.',
+  howItWorks: [
+    'Send the backbone PDB to ProteinMPNN',
+    'ProteinMPNN returns candidate sequences for that backbone',
+    'Select a design → ESMFold folds it so you can view the predicted structure',
+  ],
+  provide: [
+    'A backbone PDB (ATOM records; a demo backbone is prefilled)',
+    'Optional MLflow experiment + run name (the run is logged when both are set)',
+  ],
+  get: [
+    'Designed sequences, one per ProteinMPNN sample, listed for selection',
+    'ESMFold-predicted structure of the selected design in the 3D viewer',
+  ],
+  models: [
+    { name: 'ProteinMPNN', kind: 'endpoint', purpose: 'sequence design for a fixed backbone', io: 'backbone PDB → sequences' },
+    { name: 'ESMFold', kind: 'endpoint', purpose: 'predict the structure of the selected design', io: 'sequence → PDB' },
+  ],
+  runtime: [
+    'Interactive — synchronous endpoint calls, no Databricks Job',
+    'ESMFold runs only for the design you select, not for every design',
+    'Endpoints can cold-start, so the first request may be slow',
+  ],
+}
 
 function ts(): string {
   const d = new Date()
@@ -80,12 +110,9 @@ export function InverseFoldingTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Design Sequences for a Backbone</h3>
-        <p className="text-xs text-muted-foreground">
-          Given a protein backbone (PDB), generate new amino-acid sequences predicted to fold into
-          that structure. Each design is then validated by ESMFold.
-        </p>
+        <InfoPopover title="Inverse Folding" info={INVERSE_FOLDING_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(320px,420px)_1fr]">

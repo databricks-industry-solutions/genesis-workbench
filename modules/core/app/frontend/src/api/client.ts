@@ -54,6 +54,11 @@ import type {
   VaccineTopKResponse,
   VaccineColorRequest,
   VaccineColorResponse,
+  CodonDesignRunsResponse,
+  CodonDesignSource,
+  CodonMaterializeResponse,
+  CodonOptimizationResultsResponse,
+  CodonOptimizationStartRequest,
   EnzymeDefaultsResponse,
   EnzymeOptimizationStartRequest,
   EnzymeOptimizationStartResponse,
@@ -66,8 +71,11 @@ import type {
   JobDispatchResponse,
   RunDetailsResponse,
   VariantAnnotationDashboardResponse,
+  VariantAnnotationPickerResponse,
   VariantAnnotationResultsResponse,
   VariantAnnotationStartRequest,
+  VariantScoringResultsResponse,
+  VariantScoringStartRequest,
   VariantCallingPickerResponse,
   VariantCallingStartRequest,
   VcfIngestionPickerResponse,
@@ -453,6 +461,31 @@ export const api = {
       { method: 'POST' },
     ),
 
+  // Codon Optimization (CodonFM / Encodon-5B) — BATCH; reuses the shared
+  // JobDispatchResponse / DBSearchResponse run shapes.
+  codonOptimizationStart: (body: CodonOptimizationStartRequest) =>
+    request<JobDispatchResponse>('/api/large_molecule/codon_optimization/start', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  codonOptimizationSearch: (by: 'run_name' | 'experiment_name', text: string) =>
+    request<DBSearchResponse>(
+      `/api/large_molecule/codon_optimization/search?by=${by}&text=${encodeURIComponent(text)}`,
+    ),
+  codonOptimizationResults: (run_id: string) =>
+    request<CodonOptimizationResultsResponse>(
+      `/api/large_molecule/codon_optimization/results?run_id=${encodeURIComponent(run_id)}`,
+    ),
+  codonOptimizationDesignRuns: (source: CodonDesignSource) =>
+    request<CodonDesignRunsResponse>(
+      `/api/large_molecule/codon_optimization/design_runs?source=${source}`,
+    ),
+  codonOptimizationMaterialize: (source: CodonDesignSource, run_id: string) =>
+    request<CodonMaterializeResponse>('/api/large_molecule/codon_optimization/materialize', {
+      method: 'POST',
+      body: JSON.stringify({ source, run_id }),
+    }),
+
   // Antibody Design (VHH) — RFD4-Proteina in-process reward-weighted loop
   antibodyDesignDefaults: () =>
     request<AntibodyDefaultsResponse>('/api/antibody_design/defaults'),
@@ -568,6 +601,22 @@ export const api = {
   variantAnnotationDashboard: (run_name?: string) =>
     request<VariantAnnotationDashboardResponse>(
       `/api/genomics/variant_annotation/dashboard${run_name ? `?run_name=${encodeURIComponent(run_name)}` : ''}`,
+    ),
+  variantAnnotationSuccessful: () =>
+    request<VariantAnnotationPickerResponse>('/api/genomics/variant_annotation/successful'),
+
+  variantScoringStart: (body: VariantScoringStartRequest) =>
+    request<JobDispatchResponse>('/api/genomics/variant_scoring/start', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  variantScoringSearch: (by: 'run_name' | 'experiment_name', text: string) =>
+    request<DBSearchResponse>(
+      `/api/genomics/variant_scoring/search?by=${by}&text=${encodeURIComponent(text)}`,
+    ),
+  variantScoringResults: (run_id: string) =>
+    request<VariantScoringResultsResponse>(
+      `/api/genomics/variant_scoring/results?run_id=${encodeURIComponent(run_id)}`,
     ),
 
   diseaseBiologyRunDetails: (run_id: string) =>

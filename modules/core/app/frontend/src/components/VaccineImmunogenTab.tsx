@@ -3,10 +3,49 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
 import { DispatchSuccess } from '@/components/DispatchSuccess'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { MolstarViewer } from '@/components/MolstarViewer'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import type { DBRunRow } from '@/types/api'
 import { cn } from '@/lib/utils'
+
+// Reviewed against 01_run_vaccine_immunogen.py + utils.py: RFD4-Proteina generation now runs on the
+// `rfd4_proteina` serving endpoint (not in-process); ProteinMPNN / ESMFold / NetSolP / DeepSTABp /
+// MHCflurry / HLAIIPred are endpoints; motif RMSD + liability scan run in the job. Batch job.
+const VACCINE_INFO: ScreenInfo = {
+  whatItDoes:
+    'Designs a new, stable scaffold protein that holds your epitope in its native 3D shape, then optimises the candidates over reward-weighted rounds.',
+  howItWorks: [
+    'Scaffold the epitope — RFD4-Proteina motif-scaffolding holds the epitope fixed and generates the flanking scaffold',
+    'Optionally ProteinMPNN-redesign the scaffold with the epitope residues kept fixed',
+    'Fold each candidate with ESMFold → structure + pLDDT; measure motif RMSD',
+    'Score solubility, Tm and sequence liabilities (optional MHC-I / MHC-II burden)',
+    'Composite reward → resample parents for the next iteration (repeat ×N)',
+  ],
+  provide: [
+    'Epitope structure (PDB), motif chain and the motif residue numbers',
+    'Scaffold length range, motif placement (indexed / unindexed), # candidates, # iterations, reward weights',
+    'MLflow experiment + run name',
+  ],
+  get: [
+    'Ranked scaffold candidates — sequence, ESMFold structure, per-axis scores and composite reward',
+    'Reward trajectory and top-K structures in the 3D viewer, colored by motif, pLDDT or liability',
+  ],
+  models: [
+    { name: 'RFD4-Proteina', kind: 'endpoint', purpose: 'motif-scaffolding around the fixed epitope', io: 'epitope CIF + condition spec → scaffold PDB + seq' },
+    { name: 'ProteinMPNN', kind: 'endpoint', purpose: 'redesign scaffold sequence, epitope fixed (optional)', io: 'backbone → sequence' },
+    { name: 'ESMFold', kind: 'endpoint', purpose: 'fold candidates; pLDDT', io: 'sequence → PDB + pLDDT' },
+    { name: 'NetSolP', kind: 'endpoint', purpose: 'solubility', io: 'sequence → solubility' },
+    { name: 'DeepSTABp', kind: 'endpoint', purpose: 'thermostability (Tm)', io: 'sequence → Tm' },
+    { name: 'MHCflurry / HLAIIPred', kind: 'endpoint', purpose: 'optional MHC-I / MHC-II self-reactivity (weight 0 by default)', io: 'sequence → presentation burden' },
+    { name: 'Motif RMSD + liability scan', kind: 'in-process', purpose: 'epitope fidelity (Biopython) and rule-based liability motif count', io: 'PDB → Å / motif count' },
+  ],
+  runtime: [
+    'Batch — runs as a Databricks Job (typically 1–4 h); track progress in Search Past Runs below',
+    'Job compute is serverless GPU (1× H100) per its job config',
+    'MHC-I / MHC-II axes are off by default — opt in only to trim T-cell or T-helper epitopes in the carrier',
+  ],
+}
 
 function ts(): string {
   const d = new Date()
@@ -113,19 +152,9 @@ export function VaccineImmunogenTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Design Vaccine Immunogens with Guided Search</h3>
-        <p className="text-xs text-muted-foreground">
-          A vaccine teaches the immune system to recognize a small patch on a pathogen — the{' '}
-          <strong>epitope</strong>. That patch alone is usually floppy and hard to make. This workflow
-          uses RFD4-Proteina (in-process on an H100) <em>motif scaffolding</em> to design a brand-new,
-          stable protein that holds the epitope locked in its native 3D shape ("keep the gem fixed,
-          design the ring around it"), then iterates: ProteinMPNN scaffold redesign (fix the epitope) →
-          ESMFold → score every candidate on epitope-presentation fidelity (motif RMSD), scaffold fold
-          confidence, and manufacturability. Each iteration's composite reward biases the next round.
-          Long-running — the orchestrator runs as a Databricks Job; track progress in{' '}
-          <strong>Search Past Runs</strong> below.
-        </p>
+        <InfoPopover title="Vaccine Immunogen Design" info={VACCINE_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

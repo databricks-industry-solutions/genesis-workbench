@@ -2,11 +2,44 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 
 import { DataTable } from '@/components/DataTable'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { MolstarViewer } from '@/components/MolstarViewer'
 import { RealtimeProgress } from '@/components/RealtimeProgress'
 import { useSseMutation } from '@/hooks/useSseMutation'
 import { cn } from '@/lib/utils'
 import type { MotifScaffold, MotifScaffoldingResponse } from '@/types/api'
+
+// Reviewed against routers/small_molecule.py (motif_scaffolding/stream), services/motif_scaffolding.py,
+// and genesis_workbench/executor.py::_chain_motif_scaffolding. The generator is Proteina-Complexa-AME
+// (not RFdiffusion/RFD4). Interactive SSE; all models are serving endpoints.
+const MOTIF_INFO: ScreenInfo = {
+  whatItDoes:
+    'Generates new protein scaffolds built around a fixed functional motif (an active site or binding loop), with optional sequence redesign and a folding check.',
+  howItWorks: [
+    'Generate N scaffolds that carry the motif — Proteina-Complexa-AME',
+    'Optional: redesign each scaffold’s sequence — ProteinMPNN (full-sequence redesign, no positions fixed)',
+    'Optional: fold the sequence to check it folds — ESMFold',
+    'Build motif + scaffold viewers and per-scaffold reward; log to MLflow',
+  ],
+  provide: [
+    'Motif PDB (ATOM, plus optional HETATM) and the motif chain ID',
+    'Scaffold length range (20–300) and number of scaffolds (1–10)',
+    'Toggles: ProteinMPNN sequence optimisation, ESMFold validation',
+  ],
+  get: [
+    'Scaffolds with Proteina reward, the ProteinMPNN sequence (if run), and an ESMFold-validated flag',
+    '3D viewers: hydrophobicity surface (default) and motif + scaffold overlay',
+  ],
+  models: [
+    { name: 'Proteina-Complexa-AME', kind: 'endpoint', purpose: 'generate scaffold backbones + sequences that carry the motif', io: 'motif PDB + length range → sequence + PDB + reward' },
+    { name: 'ProteinMPNN', kind: 'endpoint', purpose: 'redesign each scaffold sequence (optional)', io: 'backbone PDB → sequence' },
+    { name: 'ESMFold', kind: 'endpoint', purpose: 'fold the sequence to validate it (optional)', io: 'sequence → PDB' },
+  ],
+  runtime: [
+    'Interactive — streams progress in the request (not a batch job); runs logged to MLflow under gwb_motif_scaffolding by default',
+    'ProteinMPNN redesigns every position, so motif residues can change; check the motif + scaffold overlay before trusting the motif',
+  ],
+}
 
 const EXAMPLE_MOTIF_PDB = `ATOM      1  N   HIS B   1       5.123   8.456   2.345  1.00 15.00           N
 ATOM      2  CA  HIS B   1       5.891   7.234   2.789  1.00 15.00           C
@@ -142,13 +175,9 @@ export function MotifScaffoldingTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Transplant a Motif into New Scaffolds</h3>
-        <p className="text-xs text-muted-foreground">
-          Generate stable protein scaffolds that preserve a functional motif (active site,
-          binding loop, etc.) using Proteina-Complexa-AME. Optionally refine each scaffold's
-          sequence with ProteinMPNN and validate folding with ESMFold.
-        </p>
+        <InfoPopover title="Motif Scaffolding" info={MOTIF_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(360px,460px)_1fr]">
