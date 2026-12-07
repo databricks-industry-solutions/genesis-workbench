@@ -5,7 +5,7 @@
 # MAGIC Batch-workflow Layer 4: attaches to the dispatcher's pre-created MLflow run, advances
 # MAGIC `job_status` (submitted→training→complete/failed), and inserts a `kermt_weights` row.
 # MAGIC
-# MAGIC Runs on a classic single-node A10 cluster (15.4 gpu-ml). Installs KERMT pip-only and uses
+# MAGIC Runs on serverless GPU_1xA10 (client 4) per kermt_finetune.yml. Installs KERMT pip-only and uses
 # MAGIC the RDKit featurization path (no cuik_molmaker) — validated by the spike.
 
 # COMMAND ----------

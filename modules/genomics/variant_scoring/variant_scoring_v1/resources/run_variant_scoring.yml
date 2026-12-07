@@ -1,0 +1,91 @@
+resources:
+  jobs:
+    variant_scoring:
+      name: run_variant_scoring
+      description: >
+        # CodonFM variant scoring (batch)
+        inputs:
+         - input_table: catalog.schema.table of coding variants (chrom,pos,ref,alt[,id]).
+         - output_table: destination Delta table for the codonfm_llr scores.
+         - run_id: the MLflow run id to resume and tag.
+        Resolves each variant to its CDS codon (GENCODE table + GRCh38 FASTA + pyfaidx) and scores it
+        with the CodonFM Encodon-5B-CDWT masked ref/alt log-likelihood ratio (higher LLR = more disruptive).
+      email_notifications:
+        on_failure:
+          - ${var.current_user}
+        no_alert_for_skipped_runs: true
+      notification_settings:
+        no_alert_for_skipped_runs: true
+        no_alert_for_canceled_runs: true
+      timeout_seconds: 86400
+      max_concurrent_runs: 3
+
+      tasks:
+        - task_key: score
+          max_retries: 2
+          disable_auto_optimization: true
+          retry_on_timeout: false
+          environment_key: gpu_env
+          compute:
+            hardware_accelerator: GPU_1xH100
+          notebook_task:
+            notebook_path: ../notebooks/01_run_variant_scoring.py
+            source: WORKSPACE
+          timeout_seconds: 28800
+          health:
+            rules:
+              - metric: RUN_DURATION_SECONDS
+                op: GREATER_THAN
+                value: 14400
+
+        - task_key: mark_failure
+          max_retries: 0
+          depends_on:
+            - task_key: score
+          run_if: AT_LEAST_ONE_FAILED
+          notebook_task:
+            notebook_path: ../notebooks/update_mlflow_status.py
+            source: WORKSPACE
+            base_parameters:
+              mlflow_run_id: "{{job.parameters.run_id}}"
+              job_status: "failed"
+          environment_key: cpu_env
+
+      parameters:
+        - name: catalog
+          default: ${var.core_catalog_name}
+        - name: schema
+          default: ${var.core_schema_name}
+        - name: codonfm_model_volume
+          default: ${var.codonfm_model_volume}
+        - name: cdwt_weights_file
+          default: ${var.cdwt_weights_file}
+        - name: ref_volume
+          default: ${var.ref_volume}
+        - name: fasta_volume
+          default: ${var.fasta_volume}
+        - name: fasta_rel_path
+          default: ${var.fasta_rel_path}
+        - name: codonfm_git_url
+          default: ${var.codonfm_git_url}
+        - name: input_table
+          default: ""
+        - name: output_table
+          default: ""
+        - name: user_email
+          default: ${var.current_user}
+        - name: run_id
+          default: run
+
+      environments:
+        - environment_key: gpu_env
+          spec:
+            client: '6'
+        - environment_key: cpu_env
+          spec:
+            client: '4'
+
+      tags: ${var.common_resource_tags}
+
+      queue:
+        enabled: true

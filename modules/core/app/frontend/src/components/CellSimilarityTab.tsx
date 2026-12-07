@@ -4,9 +4,46 @@ import { PlotlyChart as Plot } from '@/components/PlotlyChart'
 
 import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { RealtimeProgress } from '@/components/RealtimeProgress'
 import { useSseMutation } from '@/hooks/useSseMutation'
 import type { CategoryCount, SimilarityResponse } from '@/types/api'
+
+// Reviewed against routers/single_cell.py (/similarity/stream) + services/scimilarity.py +
+// services/teddy.py: interactive SSE search (no Databricks Job); both references use a
+// Vector Search index (not an endpoint) for the neighbour lookup.
+const CELL_SIMILARITY_INFO: ScreenInfo = {
+  whatItDoes:
+    'Finds the reference cells most similar to a cluster in your run and summarises their cell types, diseases, tissues and source studies.',
+  howItWorks: [
+    'Take the first 20 cells of the chosen cluster',
+    'Embed each cell with the chosen model — SCimilarity (gene-order aligned, log-normalised) or TEDDY (token embedding)',
+    'Query the reference Vector Search index for k nearest neighbours per cell',
+    'Tally neighbour cell types, diseases, tissues and source studies / datasets',
+  ],
+  provide: [
+    'A completed processing run and a cluster (from the Analysis tab)',
+    'Reference: SCimilarity (~23M cells) or TEDDY (~2M CELLxGENE cells)',
+    'Neighbours k (10–1000, default 100)',
+  ],
+  get: [
+    'Neighbour cell-type, disease and tissue distributions',
+    'Source studies (SCimilarity) or datasets (TEDDY) ranked by neighbour count',
+    'Total neighbour count for the cluster',
+  ],
+  models: [
+    { name: 'SCimilarity Gene Order', kind: 'endpoint', purpose: 'gene order the reference model expects', io: 'request → gene list' },
+    { name: 'SCimilarity Get Embedding', kind: 'endpoint', purpose: 'embed cells into the SCimilarity space', io: 'aligned, log-normalised expression → embedding' },
+    { name: 'scimilarity_cell_index', purpose: '~23M-cell reference, nearest-neighbour search (Vector Search)', io: 'embedding → k neighbours + cell type, disease, tissue, study' },
+    { name: 'TEDDY Annotation', kind: 'endpoint', purpose: 'embed cells with TEDDY', io: 'expression → embedding' },
+    { name: 'teddy_cell_index', purpose: '~2M CELLxGENE reference, nearest-neighbour search (Vector Search)', io: 'embedding → k neighbours + cell type, disease, tissue, dataset' },
+  ],
+  runtime: [
+    'Interactive — streams live progress; no Databricks Job is dispatched',
+    'Needs the chosen reference endpoints and its Vector Search index deployed; TEDDY checks its assets first',
+    'Only a 20-cell sample per cluster is searched, so the distributions are a sample-based estimate',
+  ],
+}
 
 type Reference = 'SCimilarity' | 'TEDDY'
 
@@ -62,14 +99,9 @@ export function CellSimilarityTab({ runId }: { runId: string | null }) {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Find Similar Cells in Reference</h3>
-        <p className="text-xs text-muted-foreground">
-          For each cell in the selected cluster, embed via the chosen foundation model and search
-          its reference index for nearest neighbours. SCimilarity uses a 23M-cell pan-tissue
-          reference (column: <code>study</code>); TEDDY uses a curated CELLxGENE subset (column:{' '}
-          <code>dataset_id</code>) and also annotates disease.
-        </p>
+        <InfoPopover title="Cell Similarity" info={CELL_SIMILARITY_INFO} />
       </div>
 
       <div className="flex flex-col gap-3 md:flex-row md:items-end">

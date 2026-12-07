@@ -463,6 +463,33 @@ def variant_annotation_search(
     return _runs_response(db.search_variant_annotation(user.email, by, text.strip()))
 
 
+class VariantAnnotationPickerRow(BaseModel):
+    run_id: str
+    run_name: str
+    experiment_name: str
+    # The run's *input* variants table (full chrom/pos/ref/alt set) — the
+    # Variant Scoring input picker points at this.
+    variants_table: str
+    start_time_ms: Optional[int] = None
+
+
+class VariantAnnotationPickerResponse(BaseModel):
+    runs: list[VariantAnnotationPickerRow]
+
+
+@router.get("/variant_annotation/successful", response_model=VariantAnnotationPickerResponse)
+def variant_annotation_successful(user: CurrentUserDep) -> VariantAnnotationPickerResponse:
+    """Completed (annotation_complete) runs — input picker for Variant Scoring."""
+    if not user.email:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "User email missing from headers")
+    return VariantAnnotationPickerResponse(
+        runs=[
+            VariantAnnotationPickerRow(**r)
+            for r in db.list_successful_variant_annotation(user.email)
+        ]
+    )
+
+
 class AnnotationVariant(BaseModel):
     gene: str
     chromosome: str
@@ -529,6 +556,111 @@ def variant_annotation_dashboard(
         embed_url=dashboard_embed_url(dash_id, params),
         run_name=run_name,
     )
+
+
+# ─── Variant Scoring (CodonFM-CDWT) ────────────────────────────────────────
+
+
+class VariantScoringStartRequest(BaseModel):
+    # Blank input_table → the orchestrator scores its built-in demo variants.
+    input_table: str = Field("")
+    output_table: str = Field("")
+    mlflow_experiment: str = Field("gwb_variant_scoring", min_length=1)
+    mlflow_run_name: str = Field(..., min_length=1)
+
+
+@router.post("/variant_scoring/start", response_model=JobDispatchResponse)
+def variant_scoring_start(
+    payload: VariantScoringStartRequest, user: CurrentUserDep
+) -> JobDispatchResponse:
+    if not user.email:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "User email missing from headers")
+    user_info = _build_user_info(user, WorkspaceClient())
+    try:
+        job_run_id = db.start_variant_scoring(
+            user_info=user_info,
+            input_table=payload.input_table.strip(),
+            output_table=payload.output_table.strip(),
+            mlflow_experiment_name=payload.mlflow_experiment,
+            mlflow_run_name=payload.mlflow_run_name,
+        )
+    except Exception as e:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            f"Failed to dispatch variant scoring job: {e}",
+        )
+    return JobDispatchResponse(
+        job_run_id=job_run_id,
+        run_url=_run_url(workbench.get_job_id("run_variant_scoring_job_id"), job_run_id),
+    )
+
+
+@router.get("/variant_scoring/search", response_model=DBSearchResponse)
+def variant_scoring_search(
+    user: CurrentUserDep,
+    by: str = Query("run_name", pattern=r"^(run_name|experiment_name)$"),
+    text: str = Query(..., min_length=1),
+) -> DBSearchResponse:
+    if not user.email:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "User email missing from headers")
+    return _runs_response(db.search_variant_scoring(user.email, by, text.strip()))
+
+
+class ScoredVariant(BaseModel):
+    id: str
+    gene: Optional[str] = None
+    transcript: Optional[str] = None
+    strand: Optional[str] = None
+    ref_codon: Optional[str] = None
+    alt_codon: Optional[str] = None
+    codonfm_llr: Optional[float] = None
+    ref_ll: Optional[float] = None
+    alt_ll: Optional[float] = None
+
+
+class VariantScoringResultsResponse(BaseModel):
+    variants: list[ScoredVariant]
+    total: int
+
+
+@router.get("/variant_scoring/results", response_model=VariantScoringResultsResponse)
+def variant_scoring_results(
+    user: CurrentUserDep, run_id: str = Query(..., min_length=1)
+) -> VariantScoringResultsResponse:
+    if not user.email:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "User email missing from headers")
+    df = db.pull_variant_scoring_results(run_id)
+
+    def _f(v) -> Optional[float]:
+        try:
+            if v is None or (isinstance(v, float) and v != v):  # NaN
+                return None
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    def _s(v) -> Optional[str]:
+        if v is None or (isinstance(v, float) and v != v):
+            return None
+        s = str(v)
+        return s if s and s.lower() not in ("none", "nan") else None
+
+    variants: list[ScoredVariant] = []
+    for _, r in df.iterrows():
+        variants.append(
+            ScoredVariant(
+                id=str(r.get("id", "")),
+                gene=_s(r.get("gene")),
+                transcript=_s(r.get("transcript")),
+                strand=_s(r.get("strand")),
+                ref_codon=_s(r.get("ref_codon")),
+                alt_codon=_s(r.get("alt_codon")),
+                codonfm_llr=_f(r.get("codonfm_llr")),
+                ref_ll=_f(r.get("ref_ll")),
+                alt_ll=_f(r.get("alt_ll")),
+            )
+        )
+    return VariantScoringResultsResponse(variants=variants, total=len(variants))
 
 
 # ─── Run details (shared View dialogs) ────────────────────────────────────

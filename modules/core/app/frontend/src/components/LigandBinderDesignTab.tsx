@@ -4,6 +4,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { ClipboardPaste } from '@/components/ClipboardPaste'
 import { DataTable } from '@/components/DataTable'
 import { DruglikenessPanel, MetricsStrip } from '@/components/DockingMetrics'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { MaterialIcon } from '@/components/MaterialIcon'
 import { MolstarViewer } from '@/components/MolstarViewer'
 import { RealtimeProgress } from '@/components/RealtimeProgress'
@@ -11,6 +12,42 @@ import { useSseMutation } from '@/hooks/useSseMutation'
 import { useClipboard } from '@/stores/clipboard'
 import type { LigandBinderDesign, LigandBinderDesignResponse } from '@/types/api'
 import { cn } from '@/lib/utils'
+
+// Reviewed against routers/small_molecule.py (ligand_binder_design/stream) and
+// genesis_workbench/executor.py::_chain_ligand_binder_design. Interactive SSE; every model is a
+// serving endpoint except the RDKit ligand conversion (in-process). Boltz-2 affinity is opt-in.
+const LIGAND_BINDER_INFO: ScreenInfo = {
+  whatItDoes:
+    'Designs protein binders for a small molecule, then optionally re-checks each binder with structure prediction, docking, and Boltz-2 binding-affinity scoring.',
+  howItWorks: [
+    'Ligand → 3D: SMILES embedded with RDKit (ETKDGv3 + MMFF94), or use an uploaded ligand PDB',
+    'Generate binders for the ligand — Proteina-Complexa-Ligand',
+    'Optional: fold each binder to full-atom — ESMFold',
+    'Optional: dock the ligand into each design’s pocket — DiffDock',
+    'Optional: score predicted affinity + P(binder) — Boltz-2',
+    'Log to MLflow; build 3D viewers and per-design metrics',
+  ],
+  provide: [
+    'Ligand: SMILES (paste or molecule picker) or a ligand PDB',
+    'Binder length range and number of designs',
+    'Toggles: ESMFold, DiffDock (needs SMILES), Boltz-2 affinity (needs SMILES, adds GPU time)',
+  ],
+  get: [
+    'Designed binder sequences with reward and, if folded, mean pLDDT',
+    'Per design: DiffDock pose confidence, Boltz-2 affinity + P(binder), contact and buried-area metrics, 3D views',
+  ],
+  models: [
+    { name: 'RDKit', kind: 'in-process', purpose: 'ligand SMILES → 3D coordinates', io: 'SMILES → ligand PDB' },
+    { name: 'Proteina-Complexa-Ligand', kind: 'endpoint', purpose: 'generate protein binders for the ligand', io: 'ligand PDB + length range → sequence + PDB' },
+    { name: 'ESMFold', kind: 'endpoint', purpose: 'refine each binder to a full-atom structure (optional)', io: 'sequence → PDB' },
+    { name: 'DiffDock', kind: 'endpoint', purpose: 'place the ligand in the designed pocket; pose confidence (optional)', io: 'protein PDB + SMILES → ranked pose + confidence' },
+    { name: 'Boltz-2', kind: 'endpoint', purpose: 'predicted binding affinity + P(binder) (optional)', io: 'binder sequence + SMILES → affinity, probability' },
+  ],
+  runtime: [
+    'Interactive — streams progress in the request (not a batch job); runs logged to MLflow under gwb_ligand_binder_design by default',
+    'DiffDock and Boltz-2 need a SMILES even when the ligand came in as a PDB',
+  ],
+}
 
 type InputMode = 'smiles' | 'pdb'
 
@@ -225,14 +262,9 @@ export function LigandBinderDesignTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Design Proteins for a Small Molecule</h3>
-        <p className="text-xs text-muted-foreground">
-          Generate protein binders that bind a given small-molecule ligand. SMILES inputs are
-          embedded in 3D via RDKit (ETKDGv3 + MMFF94) before Proteina-Complexa-Ligand. Optional
-          ESMFold refines each design to a full-atom structure; optional DiffDock places the
-          ligand back into the designed pocket so you can see the proposed binding pose.
-        </p>
+        <InfoPopover title="Ligand Binder Design" info={LIGAND_BINDER_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(360px,460px)_1fr]">

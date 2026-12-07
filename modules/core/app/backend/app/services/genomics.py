@@ -51,25 +51,30 @@ _FEATURE_TO_JOB_SETTING: dict[str, str] = {
     "gwas": "gwas_analysis_job_id",
     "vcf_ingestion": "vcf_ingestion_job_id",
     "variant_annotation": "variant_annotation_job_id",
+    "variant_scoring": "run_variant_scoring_job_id",
 }
 
 
-_IN_PROGRESS = {"started", "phenotype_prepared"}
+_IN_PROGRESS = {"started", "phenotype_prepared", "loading_model", "scoring"}
 _COMPLETE = {
     "alignment_complete",
     "gwas_complete",
     "ingestion_complete",
     "annotation_complete",
+    "complete",
 }
 _FAILED = {"failed"}
 
 _PROGRESS_MAP = {
     "started": "🟩⬜⬜",
     "phenotype_prepared": "🟩🟩⬜",
+    "loading_model": "🟩🟩⬜",
+    "scoring": "🟩🟩⬜",
     "alignment_complete": "🟩🟩🟩",
     "gwas_complete": "🟩🟩🟩",
     "ingestion_complete": "🟩🟩🟩",
     "annotation_complete": "🟩🟩🟩",
+    "complete": "🟩🟩🟩",
     "failed": "🟥",
 }
 
@@ -475,6 +480,44 @@ def search_variant_annotation(user_email: str, by: str, text: str) -> list[DBRun
     return _search("variant_annotation", user_email, by, text, "params.variants_table")
 
 
+def list_successful_variant_annotation(user_email: str) -> list[dict]:
+    """Picker rows for the Variant Scoring form. Exposes each completed
+    annotation run's *input* variants table (the full chrom/pos/ref/alt set it
+    annotated) — the natural scoring input: annotation flags the known-
+    pathogenic variants, scoring then adds CodonFM impact for the novel / VUS /
+    synonymous ones annotation can't call. (Output→input composability.)"""
+    exp_map = _experiment_map()
+    if not exp_map:
+        return []
+    runs = mlflow.search_runs(
+        filter_string=(
+            "tags.feature='variant_annotation' AND "
+            "tags.job_status='annotation_complete' AND "
+            f"tags.created_by='{user_email}' AND "
+            "tags.origin='genesis_workbench'"
+        ),
+        experiment_ids=list(exp_map.keys()),
+    )
+    if runs.empty or "params.variants_table" not in runs.columns:
+        return []
+    runs["experiment_name"] = runs["experiment_id"].map(exp_map)
+    rows = []
+    for _, r in runs.iterrows():
+        variants_table = str(r.get("params.variants_table", "") or "")
+        if not variants_table:
+            continue
+        rows.append(
+            {
+                "run_id": str(r.get("run_id", "")),
+                "run_name": str(r.get("tags.mlflow.runName", "") or ""),
+                "experiment_name": str(r.get("experiment_name", "") or ""),
+                "variants_table": variants_table,
+                "start_time_ms": _start_time_ms(r.get("start_time")),
+            }
+        )
+    return rows
+
+
 def pull_annotation_results(run_id: str, run_name: str = "") -> pd.DataFrame:
     """Pathogenic variant rows for the View dialog. Each variant_annotation
     run has its own table named via the `pathogenic_table` MLflow tag/param;
@@ -506,6 +549,100 @@ def pull_annotation_results(run_id: str, run_name: str = "") -> pd.DataFrame:
         f"array_join(disease_name, ', ') as disease_name "
         f"FROM {table} ORDER BY gene, position"
     )
+    return execute_select_query(query)
+
+
+# ─── Variant Scoring (CodonFM-CDWT) ────────────────────────────────────────
+
+
+def start_variant_scoring(
+    user_info: UserInfo,
+    input_table: str,
+    output_table: str,
+    mlflow_experiment_name: str,
+    mlflow_run_name: str,
+) -> int:
+    """Dispatch the CodonFM variant-scoring job. `input_table` may be blank —
+    the orchestrator then scores its built-in demo set (BRAF/EGFR)."""
+    experiment = set_mlflow_experiment(
+        experiment_tag=mlflow_experiment_name,
+        user_email=user_info.user_email,
+        host=None,
+        token=None,
+    )
+    with mlflow.start_run(
+        run_name=mlflow_run_name, experiment_id=experiment.experiment_id
+    ) as run:
+        mlflow_run_id = run.info.run_id
+        mlflow.log_param("input_table", input_table)
+        if output_table:
+            mlflow.log_param("output_table", output_table)
+        job_run_id = execute_workflow(
+            job_id=get_job_id("run_variant_scoring_job_id"),
+            params={
+                "input_table": input_table,
+                "output_table": output_table,
+                "run_id": mlflow_run_id,
+                "user_email": user_info.user_email,
+            },
+        )
+        mlflow.set_tag("origin", "genesis_workbench")
+        mlflow.set_tag("feature", "variant_scoring")
+        mlflow.set_tag("run_name", mlflow_run_name)
+        mlflow.set_tag("created_by", user_info.user_email)
+        mlflow.set_tag("job_run_id", job_run_id)
+        mlflow.set_tag("job_status", "started")
+    return int(job_run_id)
+
+
+def search_variant_scoring(user_email: str, by: str, text: str) -> list[DBRun]:
+    return _search("variant_scoring", user_email, by, text, "params.input_table")
+
+
+def pull_variant_scoring_results(run_id: str) -> pd.DataFrame:
+    """Scored variants for the View dialog, ranked by CodonFM LLR (desc). The
+    orchestrator records the destination table in the `output_table` tag;
+    fall back to the default results table for older runs. Numeric columns are
+    CAST from the string-typed Delta table; error rows sort last (NULL LLR)."""
+    catalog = os.environ["CORE_CATALOG_NAME"]
+    schema = os.environ["CORE_SCHEMA_NAME"]
+    mlflow.set_registry_uri("databricks-uc")
+    mlflow.set_tracking_uri("databricks")
+    run = mlflow.get_run(run_id)
+    table = run.data.tags.get("output_table") or run.data.params.get("output_table")
+    if not table:
+        table = f"{catalog}.{schema}.variant_scoring_results"
+
+    # DESCRIBE-tolerant: a run where NO variant resolved to a codon writes a table with
+    # only {id,chrom,pos,ref,alt,error} — the scored columns (gene/codon/llr) are absent.
+    # Synthesize those as NULL so /results returns rows instead of 500-ing on a missing column.
+    try:
+        cols_df = execute_select_query(f"DESCRIBE {table}")
+        present = set(cols_df["col_name"].tolist()) if "col_name" in cols_df.columns else set()
+    except Exception:
+        present = set()
+
+    def _has(c: str) -> bool:
+        return (not present) or (c in present)
+
+    # String-typed Delta; map non-numeric sentinels ('nan'/'none'/'') to NULL before casting
+    # so unresolved/error rows sort LAST (a bare CAST('nan' AS DOUBLE) is NaN = greatest).
+    def _num(c: str) -> str:
+        return (
+            f"CASE WHEN lower({c}) IN ('nan','none','') THEN NULL ELSE CAST({c} AS DOUBLE) END AS {c}"
+            if _has(c) else f"CAST(NULL AS DOUBLE) AS {c}"
+        )
+
+    def _str(c: str) -> str:
+        return c if _has(c) else f"CAST(NULL AS STRING) AS {c}"
+
+    selects = [
+        _str("id"), _str("gene"), _str("transcript"), _str("strand"),
+        _str("ref_codon"), _str("alt_codon"),
+        _num("codonfm_llr"), _num("ref_ll"), _num("alt_ll"),
+    ]
+    order = "ORDER BY codonfm_llr DESC NULLS LAST" if _has("codonfm_llr") else ""
+    query = f"SELECT {', '.join(selects)} FROM {table} {order}".strip()
     return execute_select_query(query)
 
 

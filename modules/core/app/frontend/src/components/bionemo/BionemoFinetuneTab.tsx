@@ -3,8 +3,42 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { RunSearchSection } from '@/components/RunSearchSection'
 import type { DBRunRow } from '@/types/api'
+
+// Reviewed against bionemo_finetune_esm.yml (serverless GPU_1xA10), notebooks/bionemo_esm_finetune.py
+// and services/bionemo.py. Corrections vs the old subtitle: the encoder is FROZEN (only the MLP head
+// trains, not a full fine-tune). The non-functional "Use LoRA" checkbox was removed (never applied).
+const FINETUNE_INFO: ScreenInfo = {
+  whatItDoes:
+    'Fine-tunes NVIDIA’s ESM-2 protein language model on your labeled sequences. The ESM-2 encoder stays frozen; only a small MLP head is trained on top of it.',
+  howItWorks: [
+    'Load ESM-2 (650M or 3B) from Hugging Face, on Transformer Engine where available',
+    'Freeze the encoder and mean-pool its per-residue embeddings per sequence',
+    'Train the MLP head (regression or classification) on the train CSV with the HF Trainer',
+    'Evaluate on the validation CSV (MSE / MAE, or accuracy for classification)',
+    'Save the model state dict + tokenizer to the Volume and record them as a bionemo_weights row (ft_id)',
+  ],
+  provide: [
+    'Train and evaluation CSVs in a UC Volume, each with a sequence column and a target column',
+    'ESM variant, task type, steps, micro-batch size, precision',
+    'MLP head: dropout, hidden size, target size, learning rate and LR multiplier',
+  ],
+  get: [
+    'Fine-tuned weights in the Volume + a bionemo_weights row (ft_id) for inference',
+    'MLflow run with validation metrics (val_mse / val_mae, or val_accuracy)',
+  ],
+  models: [
+    { name: 'ESM-2 (650M / 3B)', kind: 'in-process', purpose: 'frozen protein language-model encoder', io: 'sequence → mean-pooled embedding' },
+    { name: 'MLP head', kind: 'in-process', purpose: 'the only trained part; learns your target', io: 'embedding → regression value or class' },
+  ],
+  runtime: [
+    'Long-running serverless GPU (A10) notebook job; track progress in Search Past Runs',
+    'Plain Hugging Face + Transformer Engine, no NVIDIA container; without a staged TE wheel it runs stock HF ESM-2 (correct, slower)',
+    'ESM-2 weights load from a Volume HF cache; pre-stage them if the run cannot download (serverless cannot reach the HF CDN)',
+  ],
+}
 
 const TASK_TYPES = ['regression', 'classification']
 const PRECISIONS = ['bf16-mixed', 'fp16', 'bf16', 'fp32', 'fp32-mixed', '16-mixed', 'fp16-mixed']
@@ -29,7 +63,6 @@ export function BionemoFinetuneTab() {
   const trainData = trainDataSel || defaults.data?.train_data || ''
   const [evalDataSel, setEvalData] = useState('')
   const evalData = evalDataSel || defaults.data?.evaluation_data || ''
-  const [useLora, setUseLora] = useState(false)
   const [label, setLabel] = useState(`esm2_finetune_${ts()}`)
   const [experiment, setExperiment] = useState('gwb_bionemo_esm2_finetune')
   const [taskType, setTaskType] = useState('regression')
@@ -50,7 +83,7 @@ export function BionemoFinetuneTab() {
         evaluation_data: evalData,
         finetune_label: label,
         experiment_name: experiment,
-        should_use_lora: useLora,
+        should_use_lora: false,
         task_type: taskType,
         num_steps: numSteps,
         micro_batch_size: microBatch,
@@ -69,11 +102,10 @@ export function BionemoFinetuneTab() {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Fine-tune NVIDIA's ESM-2 protein language model on your own labeled sequences. Train and
-        evaluation data must be CSV files in a UC Volume with a <code>sequence</code> column and a{' '}
-        <code>target</code> column.
-      </p>
+      <div className="flex items-center gap-1.5">
+        <h3 className="text-sm font-semibold">Fine-tune ESM-2 on Labeled Sequences</h3>
+        <InfoPopover title="ESM-2 Fine-tune" info={FINETUNE_INFO} />
+      </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {/* Column 1 — data + identity */}
@@ -87,10 +119,6 @@ export function BionemoFinetuneTab() {
           <Field label="Evaluation data (UC Volume *.csv)" error={evalData && !csvOk(evalData) ? 'Must be /Volumes/…/*.csv' : ''}>
             <Text value={evalData} onChange={setEvalData} placeholder="/Volumes/cat/schema/vol/eval.csv" />
           </Field>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={useLora} onChange={(e) => setUseLora(e.target.checked)} />
-            Use LoRA
-          </label>
           <Field label="Fine-tuning label">
             <Text value={label} onChange={setLabel} placeholder="my-stability-ft" />
           </Field>

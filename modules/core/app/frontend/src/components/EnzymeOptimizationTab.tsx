@@ -6,6 +6,7 @@ import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
 import { DispatchSuccess } from '@/components/DispatchSuccess'
 import { Dialog } from '@/components/Dialog'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { InProgressBadge } from '@/components/InProgressBadge'
 import { MolstarViewer } from '@/components/MolstarViewer'
 import { PlotlyChart as Plot } from '@/components/PlotlyChart'
@@ -16,6 +17,45 @@ import type {
   EnzymeStatusResponse,
 } from '@/types/api'
 import { cn } from '@/lib/utils'
+
+// Reviewed against run_optimization.yml (Fast = serverless CPU job, Accurate = GPU_1xA10 job with
+// in-process AME) + 01_run_optimization.py / utils.py (axes, endpoints, ProteinMPNN→ESMFold loop).
+const ENZYME_INFO: ScreenInfo = {
+  whatItDoes:
+    'Designs enzyme scaffolds around a catalytic motif, then iterates over reward-weighted rounds that balance motif fidelity, fold confidence and developability.',
+  howItWorks: [
+    'Generate scaffolds around the motif — Proteina-Complexa-AME (Fast = endpoint, Accurate = in-process)',
+    'Optionally ProteinMPNN-redesign each scaffold sequence, catalytic residues fixed',
+    'Fold each candidate with ESMFold → structure + pLDDT; motif RMSD vs the input motif',
+    'Score developability — NetSolP, PLTNUM half-life (anchored to references), DeepSTABp Tm, MHCflurry burden (+ Boltz if a substrate is given)',
+    'Composite reward biases the next round’s sampling (repeat ×N, with stop criteria)',
+  ],
+  provide: [
+    'Motif PDB + catalytic residue numbers + target chain',
+    'Scaffold length range, # samples, # iterations, reward weights, generation mode (Fast / Accurate)',
+    'Optional: substrate SMILES (enables the Boltz axis); reference sequences with half-life (anchor the half-life axis)',
+  ],
+  get: [
+    'Ranked candidates with composite reward and per-axis scores (motif RMSD, pLDDT, solubility, half-life, Tm, immuno burden)',
+    'Reward trajectory charts + top-K structures in the 3D viewer',
+  ],
+  models: [
+    { name: 'Proteina-Complexa-AME', kind: 'endpoint', purpose: 'scaffold generation around the motif (Accurate runs it in-process with FK steering)', io: 'motif PDB → scaffold backbones + seqs' },
+    { name: 'ProteinMPNN', kind: 'endpoint', purpose: 'redesign scaffold sequence, catalytic residues fixed', io: 'backbone → sequence' },
+    { name: 'ESMFold', kind: 'endpoint', purpose: 'fold candidates; global pLDDT', io: 'sequence → PDB + mean pLDDT' },
+    { name: 'Boltz', kind: 'endpoint', purpose: 'substrate confidence (only with a substrate SMILES)', io: 'protein + SMILES → confidence' },
+    { name: 'NetSolP', kind: 'endpoint', purpose: 'solubility', io: 'sequence → solubility prob' },
+    { name: 'PLTNUM', kind: 'endpoint', purpose: 'half-life, anchored to your references', io: 'sequence → half-life score' },
+    { name: 'DeepSTABp', kind: 'endpoint', purpose: 'thermostability (Tm)', io: 'sequence → Tm (°C)' },
+    { name: 'MHCflurry', kind: 'endpoint', purpose: 'immunogenic burden, lower = better', io: 'sequence → presentation burden' },
+    { name: 'Motif RMSD', kind: 'in-process', purpose: 'backbone RMSD over the motif residues', io: 'motif + design PDB → Å' },
+  ],
+  runtime: [
+    'Batch — runs as a Databricks Job; track progress in Search Past Runs below',
+    'Fast ≈ 30 min on serverless CPU (endpoints do the generation); Accurate ≈ 6 h on serverless GPU (A10)',
+    'Endpoints can cold-start — the job warms them up before the loop',
+  ],
+}
 
 type SearchMode = 'run_name' | 'experiment_name'
 
@@ -138,15 +178,9 @@ export function EnzymeOptimizationTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Iterate Enzyme Designs with Guided Search</h3>
-        <p className="text-xs text-muted-foreground">
-          Generate scaffolds with Proteina-Complexa-AME, then iterate: ProteinMPNN redesign →
-          ESMFold → score every candidate on physical fidelity <em>and</em> developability axes
-          (solubility, anchor-relative half-life, thermostability, immunogenic burden). Each
-          iteration's composite reward biases the next round's sampling. Long-running — the
-          orchestrator runs as a Databricks Job; track progress in <strong>Search Past Runs</strong> below.
-        </p>
+        <InfoPopover title="Guided Enzyme Optimization" info={ENZYME_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

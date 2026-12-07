@@ -1,0 +1,63 @@
+resources:
+  jobs:
+    codonfm:
+      name: run_codonfm
+      description: >
+        # CodonFM Encodon-5B (batch model — smoke/validate)
+        Restores the Volume-staged Encodon-5B and runs a tiny mutation (ref/alt codon LLR) + fitness
+        predict to confirm the model loads and scores. This is the reusable "load CodonFM from the model
+        Volume" entry point the real batch workflows (variant scoring, codon optimization) build on.
+      email_notifications:
+        on_failure:
+          - ${var.current_user}
+        no_alert_for_skipped_runs: true
+      notification_settings:
+        no_alert_for_skipped_runs: true
+        no_alert_for_canceled_runs: true
+      timeout_seconds: 28800
+      max_concurrent_runs: 2
+
+      tasks:
+        # Single serverless-GPU task. GPU_1xH100 + client '6' (CUDA 13 / py3.12) matches the torch-2.1x
+        # CUDA-13 base CodonFM needs. max_retries: serverless-GPU capacity is intermittent and the
+        # compute-start can exceed the 900s window — auto-retry to catch an available H100.
+        - task_key: smoke
+          max_retries: 2
+          disable_auto_optimization: true
+          retry_on_timeout: false
+          environment_key: gpu_env
+          compute:
+            hardware_accelerator: GPU_1xH100
+          notebook_task:
+            notebook_path: ../notebooks/run_codonfm_smoke.py
+            source: WORKSPACE
+          timeout_seconds: 14400
+          health:
+            rules:
+              - metric: RUN_DURATION_SECONDS
+                op: GREATER_THAN
+                value: 7200
+
+      parameters:
+        - name: catalog
+          default: ${var.core_catalog_name}
+        - name: schema
+          default: ${var.core_schema_name}
+        - name: model_volume
+          default: ${var.model_volume}
+        - name: user_email
+          default: ${var.current_user}
+        - name: hf_weights_file
+          default: ${var.hf_weights_file}
+        - name: codonfm_git_url
+          default: ${var.codonfm_git_url}
+
+      environments:
+        - environment_key: gpu_env
+          spec:
+            client: '6'
+
+      tags: ${var.common_resource_tags}
+
+      queue:
+        enabled: true

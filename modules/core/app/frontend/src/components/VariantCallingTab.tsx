@@ -3,8 +3,40 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
 import { RunSearchSection } from '@/components/RunSearchSection'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import type { DBRunRow } from '@/types/api'
 import { cn } from '@/lib/utils'
+
+// Reviewed against gwas_v1 parabricks_alignment.job.yml + airt/run_alignment.py (+ command.sh).
+// The job runs pbrun fq2bam + pbrun haplotypecaller (HaplotypeCaller, NOT DeepVariant).
+const VARIANT_CALLING_INFO: ScreenInfo = {
+  whatItDoes:
+    'Aligns paired-end FASTQ reads to a reference genome and calls germline variants on GPU, producing a BAM and a VCF.',
+  howItWorks: [
+    'Align paired FASTQ to the reference with Parabricks fq2bam (GPU) → sorted BAM',
+    'Call germline variants from the BAM with Parabricks haplotypecaller (GPU) → VCF',
+    'Write output.bam and germline.vcf under the output volume, keyed by the MLflow run ID',
+    'Mark the MLflow run alignment_complete (or failed)',
+  ],
+  provide: [
+    'FASTQ R1 and R2 on a UC Volume',
+    'Reference genome: the GRCh38 preset, or a custom FASTA path on a UC Volume',
+    'Output volume folder for the BAM + VCF',
+  ],
+  get: [
+    'output.bam and germline.vcf under {output volume}/alignment/<mlflow_run_id>/',
+    'Run details (FASTQ + reference inputs) in Search Past Runs; the VCF is picked up by the VCF Ingestion run picker',
+  ],
+  models: [
+    { name: 'Parabricks fq2bam', kind: 'in-process', purpose: 'GPU read alignment (FASTQ → sorted BAM)', io: 'paired FASTQ + reference → BAM' },
+    { name: 'Parabricks haplotypecaller', kind: 'in-process', purpose: 'GPU germline variant calling', io: 'BAM + reference → VCF' },
+  ],
+  runtime: [
+    'Batch — a serverless GPU job (1× A10) running the stock NVIDIA Parabricks 4.5.1 image; no serving endpoint',
+    'Launched on demand per run; the job takes the FASTQ + reference paths as run parameters',
+    'Track progress in Search Past Runs below',
+  ],
+}
 
 function ts(): string {
   const d = new Date()
@@ -66,13 +98,9 @@ export function VariantCallingTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Align Paired-End Reads to a Reference Genome</h3>
-        <p className="text-xs text-muted-foreground">
-          GPU-accelerated germline alignment + variant calling with NVIDIA Parabricks. Provide
-          paired FASTQ inputs and a reference genome path on a UC Volume; the orchestrator job
-          writes BAM + VCF outputs to <code>output_volume_path</code>.
-        </p>
+        <InfoPopover title="Variant Calling" info={VARIANT_CALLING_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

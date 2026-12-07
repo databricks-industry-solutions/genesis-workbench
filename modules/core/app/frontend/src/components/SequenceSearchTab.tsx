@@ -5,6 +5,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
 import { Dialog } from '@/components/Dialog'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import { MolstarViewer } from '@/components/MolstarViewer'
 import { RealtimeProgress } from '@/components/RealtimeProgress'
 import { WorkflowProgress } from '@/components/WorkflowProgress'
@@ -14,6 +15,39 @@ import { useSseMutation } from '@/hooks/useSseMutation'
 import { useClipboard } from '@/stores/clipboard'
 import type { SequenceHit, SequenceSearchResponse } from '@/types/api'
 import { cn } from '@/lib/utils'
+
+// Reviewed against routers/large_molecule.py (/sequence_search/stream) + services/sequence_search.py
+// (ESM-2 embed → vector search over UniRef + human indexes → parasail Smith-Waterman → top-K).
+// Interactive (SSE), not a Databricks Job.
+const SEQUENCE_SEARCH_INFO: ScreenInfo = {
+  whatItDoes:
+    'Finds proteins with sequences similar to your query — a BLAST-like search over UniRef90 and human SwissProt, ranked by local alignment.',
+  howItWorks: [
+    'Embed the query with ESM-2 (1280-dim vector)',
+    'Nearest-neighbour search over the UniRef90 and human SwissProt vector indexes',
+    'Fetch the candidates and align each to the query (Smith-Waterman, BLOSUM62)',
+    'Rank by similarity (identity × coverage); optional min-coverage filter',
+  ],
+  provide: [
+    'A protein sequence (one-letter code), resolved from a gene name, or pasted from the Clipboard',
+    'Max results and min query coverage %',
+  ],
+  get: [
+    'Ranked hits with similarity, identity %, query coverage %, SW score, alignment length and vector distance',
+    'Aligned query / target view per hit, a suggested source organism, and copy-to-Clipboard',
+  ],
+  models: [
+    { name: 'ESM-2 Embeddings', kind: 'endpoint', purpose: 'embed the query into the search space', io: 'sequence → 1280-d vector' },
+    { name: 'UniRef90 + human SwissProt indexes', purpose: 'nearest-neighbour candidate retrieval (Vector Search)', io: 'vector → candidate IDs' },
+    { name: 'Smith-Waterman (parasail)', kind: 'in-process', purpose: 'local alignment; identity and coverage', io: 'query + candidates → alignments' },
+    { name: 'LLM', kind: 'endpoint', purpose: 'suggest the source organism from the hit description (when configured)', io: 'description → organism' },
+  ],
+  runtime: [
+    'Interactive — runs in the app and streams progress; no Databricks Job',
+    'No database to supply — searches the prebuilt indexes',
+    'Organism suggestions need an LLM endpoint configured for the app; otherwise they show Unknown',
+  ],
+}
 
 const EXAMPLE_SEQUENCE =
   'MSKGEELFTGVVPILVELDGDVNGHKFSVSGEGEGDATYGKLTLKFICTTGKLPVPWPTLVTTFSYGVQCFSRYPDHMKQHDFFKSAMPEGYVQERTIFFKDDGNYKTRAEVKFEGDTLVNRIELKGIDFKEDGNILGHKLEYNYNSHNVYIMADKQKNGIKVNFKIRHNIEDGSVQLADHYQQNTPIGDGPVLLPDNHYLSTQSALSKDPNEKRDHMVLLEFVTAAGITHGMDELYK'
@@ -133,11 +167,9 @@ export function SequenceSearchTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Find Similar Protein Sequences</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          BLAST-like search: ESM-2 embeddings + Vector Search + Smith-Waterman alignment
-        </p>
+        <InfoPopover title="Sequence Search" info={SEQUENCE_SEARCH_INFO} />
       </div>
 
       <div className="flex flex-col gap-3 md:flex-row md:items-stretch">
@@ -272,11 +304,10 @@ export function SequenceSearchTab() {
               <button
                 type="button"
                 onClick={() => setShowHelp(true)}
-                className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-border text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                aria-label="About the search and the result columns"
+                className="text-[11px] font-normal text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground"
                 title="What do these columns mean?"
               >
-                i
+                column guide
               </button>
             </h4>
             <span className="text-xs text-muted-foreground">

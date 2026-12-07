@@ -1,5 +1,99 @@
 # Genesis Workbench — Changelog
 
+## Unreleased — Codon Optimization: host alignment (CodonFM + host codon usage)
+
+The Host dropdown now actually steers optimization (it was metadata-only). `01_run_codon_optimization.py`
+blends CodonFM's per-codon log-probability with the target host's **codon-usage adaptiveness**, each min-max
+normalized within the residue's synonym set, via a **host weight λ** (new UI slider): `λ=0` = pure CodonFM
+(context-plausible codons, prior behavior), `λ=1` = pure host (max-CAI), in between = both. Only synonymous
+codons are ever chosen, so the protein stays identical. Reports **CAI** (naive→optimized) alongside PLL, in a
+new result tile + table column.
+
+Host codon-usage tables (E. coli K-12, S. cerevisiae, human; Kazusa-derived via `python_codon_tables` at
+authoring time) are **vendored as a ~2.5 KB constant in the orchestrator** — not downloaded or Volume-staged at
+deploy/runtime, keeping the submodule standalone. Backend carries `host_weight` + `cai_naive/cai_optimized/
+cai_gain`. Validated on FEVM (demo VHH, yeast): λ=1 → CAI 1.00 with S. cerevisiae codons (Leu→TTG) vs λ=0 →
+CAI 0.66 (Leu→CTA); protein preserved, PLL gain maintained.
+
+## Unreleased — fix: Variant Scoring accepts upstream (VCF/Glow) tables at whole-exome scale
+
+Fixes a failed scoring run dispatched from the "pick a prior run" picker: it fed a VCF-ingestion table
+(1.1M variants, Glow schema) that the scoring job couldn't read (`KeyError: 'chrom'`). The orchestrator
+(`01_run_variant_scoring.py`) now:
+- **Normalizes the input schema** — accepts native `chrom/pos/ref/alt[,id]` AND the Glow/VCF schema
+  (`contigName`, `start` [0-based → +1], `referenceAllele`, `alternateAlleles[]`, `names[]`); id falls back to
+  `chrom:pos` when absent/null.
+- **Prefilters to coding exons in bulk** — restricts to GENCODE chroms + variants inside a merged coding-exon
+  interval (exon ∩ CDS) via a vectorized numpy membership test, before the per-variant GPU loop. Whole-exome
+  tables (~1M) collapse to the coding subset (~5k) without a per-row scan; **caps at `max_variants` (default
+  5000)** with a message + MLflow tags (`input_variants`/`coding_variants`/`scored_capped`).
+- Alias fix: pyspark functions imported as `SF`, not `F` — `F` is bound to `torch.nn.functional` by the CodonFM
+  attention monkeypatch, and shadowing it silently failed every `score()`.
+
+`/api/genomics/variant_scoring/results` is now **DESCRIBE-tolerant**: a run where no variant resolved writes a
+table with only `{id,chrom,pos,ref,alt,error}`, so the pull synthesizes the absent scored columns as NULL
+instead of 500-ing. Validated on FEVM: the 1.1M-variant table → 5,171 coding → 4,971 scored (top hits are
+stop-gain/stop-loss nonsense variants, LLR ≈ 18).
+
+## Unreleased — CodonFM Codon Optimization (Large Molecule) app UI
+
+Adds the **Codon Optimization** tab to the Large Molecule module: a form (optional input proteins table /
+output table, target expression host, MLflow tracking) that dispatches the `run_codon_optimization` batch
+job, a *Search Past Runs* section (shared `RunSearchSection`), and a result dialog showing each protein's
+optimized DNA coding sequence ranked by **PLL gain** (CodonFM Encodon-5B masked pseudo-log-likelihood — an
+expressibility proxy), with codons-changed, protein-identity, GC% before/after, and copy / FASTA download of
+the optimized CDS. Bridges protein design to a make-able gene by swapping only synonymous codons (protein held
+identical). Follows the batch-workflow pattern end-to-end (dispatcher pre-creates the MLflow run; `job_status`
+drives the progress column; `output_table` tag locates the results). Backend:
+`/api/large_molecule/codon_optimization/{start,search,results}` + a new `codon_optimization` service
+(`start_codon_optimization`/`search_codon_optimization`/`pull_codon_optimization_results`). No serving
+endpoint (batch).
+
+Also adds a **"Optimize a designed protein from a prior run"** picker (Workbench output→input): a source
+toggle (Antibody Design ↔ Guided Enzyme Optimization) + run dropdown that reads the picked run's designed
+sequences (reward-ranked `results/reward_trajectory.csv` → `candidate_id` + `designed_sequence`, the same
+sequences the result viewer shows) and materializes them into a `{id, protein_sequence}` table that fills the
+input — so a designed protein flows straight into a make-able gene. New backend
+`GET /api/large_molecule/codon_optimization/design_runs` + `POST .../materialize`
+(`list_design_runs`/`load_designed_sequences`/`materialize_design_run`); orchestrator unchanged (still reads a
+table).
+
+The result dialog gets a visual: the 4 stat tiles plus a **dumbbell chart** of masked PLL *naive → optimized*
+per protein — amber = naive, blue = optimized, higher PLL = more expressible, so each design visibly moves
+right by its gain (CVD-validated pair, light+dark, theme-aware PlotlyChart). The table's PLL column shows
+`naive → optimized (+gain)`. Results (chart + table) are ordered **best-scoring iteration first** — candidates
+are grouped by their design iteration (parsed from ids like `iter3_cand1`), iterations ordered by their top
+PLL gain, candidates by gain within an iteration; ids without an iteration fall back to a plain gain sort.
+
+A **"View" codon viewer** per protein shows the optimized CDS as a codon grid (amino-acid letter + codon,
+wrapping), with the codons **swapped vs. the naive back-translation highlighted** — so you can see exactly
+which synonymous changes the optimizer made while the protein stays identical. This required the batch job to
+also log the naive CDS (`naive_cds` added to `01_run_codon_optimization.py` + the results schema + the
+`OptimizedProtein` API model); older runs without it show the optimized CDS un-highlighted with a note.
+
+## Unreleased — CodonFM Variant Scoring (Genomics) app UI
+
+Adds the **Variant Scoring** tab to the Genomics module: a form (optional input variants table / output
+table + MLflow tracking) that dispatches the `run_variant_scoring` batch job, a *Search Past Runs* section
+(shared `RunSearchSection`), and a result dialog showing coding variants ranked by CodonFM (Encodon-5B-CDWT)
+masked ref/alt codon **log-likelihood ratio**. Complements Variant Annotation by surfacing novel / VUS /
+synonymous coding variants that ClinVar lookup can't call. Follows the batch-workflow pattern end-to-end
+(dispatcher pre-creates the MLflow run; `job_status` drives the progress column; `output_table` tag locates
+the results). Backend: `/api/genomics/variant_scoring/{start,search,results}` +
+`start_variant_scoring`/`search_variant_scoring`/`pull_variant_scoring_results`. No serving endpoint (batch).
+
+Also adds a **"Pick a prior run"** input picker (Workbench output→input composability): a source toggle
+(VCF Ingestion ↔ Variant Annotation) + run dropdown that fills the scoring input table from a completed
+upstream run — ingestion → its ingested `output_table`, annotation → the full `variants_table` it annotated.
+New backend `GET /api/genomics/variant_annotation/successful` (+ `list_successful_variant_annotation`); the
+ingestion source reuses the existing `/vcf_ingestion/successful`.
+
+The result dialog gets a proper visual: a 4-tile summary (variants scored / most disruptive / synonymous
+flagged / genes), a ranked horizontal **LLR bar chart** (bar length = disruption; blue = missense, amber =
+synonymous — the variants ClinVar can't call; value labels + legend + hover, dark-mode aware), and an enriched
+table with the codon change, **AA change** (frontend-translated from ref/alt codons), and a `synonymous` badge.
+The 2-hue categorical palette is validated (CVD-safe, light+dark).
+
 ## v3.1.0 (2026-10-27) — Dependency pinning & cross-cloud portability hardening
 
 Pins every `pip install` across the repo to reproducible versions and fixes the portability gaps

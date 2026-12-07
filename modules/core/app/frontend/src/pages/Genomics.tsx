@@ -3,6 +3,7 @@ import { DeployedModelsButton } from '@/components/DeployedModelsButton'
 import { GwasTab } from '@/components/GwasTab'
 import { VariantAnnotationTab } from '@/components/VariantAnnotationTab'
 import { VariantCallingTab } from '@/components/VariantCallingTab'
+import { VariantScoringTab } from '@/components/VariantScoringTab'
 import { VcfIngestionTab } from '@/components/VcfIngestionTab'
 
 export function GenomicsPage() {
@@ -25,6 +26,11 @@ export function GenomicsPage() {
             id: 'annotation',
             label: 'Variant Annotation',
             content: <VariantAnnotationTab />,
+          },
+          {
+            id: 'variant_scoring',
+            label: 'Variant Scoring',
+            content: <VariantScoringTab />,
           },
           {
             id: 'gwas',

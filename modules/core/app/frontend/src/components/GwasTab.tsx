@@ -6,7 +6,39 @@ import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
 import { PlotlyChart as Plot } from '@/components/PlotlyChart'
 import { RunSearchSection } from '@/components/RunSearchSection'
+import { InfoPopover, type ScreenInfo } from '@/components/InfoPopover'
 import type { DBRunRow, GwasHit } from '@/types/api'
+
+// Reviewed against gwas_analysis.job.yml + 03_prepare_phenotype / 04_gwas_analysis / 05_save_results.
+// Glow only (no serving endpoint); the phenotype is cast to integer, so it must be 0/1 coded.
+const GWAS_INFO: ScreenInfo = {
+  whatItDoes:
+    'Runs a genome-wide association test to find variants whose alleles track with a binary phenotype (e.g. case vs control) across a multi-sample cohort.',
+  howItWorks: [
+    'Prepare the phenotype table (sample ID + integer phenotype column)',
+    'Keep phenotyped samples; normalize variants against the GRCh38 reference',
+    'Drop variants failing the Hardy-Weinberg equilibrium cutoff',
+    'Per-variant logistic regression; variants below the p-value threshold get Firth-corrected p-values',
+    'Write a per-run results table and plot the top hits',
+  ],
+  provide: [
+    'A multi-sample cohort VCF on a UC Volume (pre-filled with the sample cohort); a single-sample Variant Calling VCF will not work',
+    'A phenotype CSV/TSV with a sample-ID column and an integer phenotype column',
+    'Phenotype column, contigs (blank = all), HWE cutoff, and p-value threshold',
+  ],
+  get: [
+    'Manhattan plot + top hits (top 10k variants by p-value) in the View dialog',
+    'A per-run Delta table of per-variant association statistics',
+  ],
+  models: [
+    { name: 'Glow GWAS', kind: 'in-process', purpose: 'HWE filter + logistic regression (approx-firth)', io: 'genotype VCF + phenotype → per-variant beta / SE / p-value' },
+    { name: 'GRCh38 reference', purpose: 'normalize variant representation', io: 'variants + reference FASTA → normalized variants' },
+  ],
+  runtime: [
+    'Batch — runs as a Databricks Job on a single-node CPU cluster (no GPU, no serving endpoint)',
+    'Track progress in Search Past Runs below',
+  ],
+}
 
 function ts(): string {
   const d = new Date()
@@ -65,15 +97,9 @@ export function GwasTab() {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h3 className="text-sm font-semibold">Run Genome-Wide Association Analysis</h3>
-        <p className="text-xs text-muted-foreground">
-          Glow-based GWAS on a multi-sample cohort VCF + phenotype file (the form is pre-filled
-          with the sample cohort). GWAS is a population analysis, so the VCF must contain many
-          samples whose IDs match the phenotype file — not a single-sample Variant Calling output.
-          Results land in a per-run Delta table you can browse in the View dialog (Manhattan plot +
-          top hits).
-        </p>
+        <InfoPopover title="GWAS" info={GWAS_INFO} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
