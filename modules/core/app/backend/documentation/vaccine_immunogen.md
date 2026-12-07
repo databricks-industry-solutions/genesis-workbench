@@ -4,8 +4,8 @@
 
 A vaccine teaches the immune system to recognize a small patch on a pathogen — the **epitope**. That
 patch, lifted out of its parent protein, is usually floppy, unstable, and hard to manufacture.
-**Vaccine Immunogen Design** uses **RFD4-Proteina** (the NVIDIA×Baker flow-matching design model) loaded
-in-process on an H100 to design a brand-new, stable scaffold protein that holds the epitope locked in its
+**Vaccine Immunogen Design** uses **RFD4-Proteina** (the NVIDIA×Baker flow-matching design model) served
+on an H100 endpoint (`rfd4_proteina`) to design a brand-new, stable scaffold protein that holds the epitope locked in its
 native 3D conformation — *epitope-focused immunogen design* ("keep the gem fixed, design the ring around
 it"). It runs as a long batch job: RFD4 **motif-scaffolds** candidate carriers that present the epitope,
 then a reward-weighted loop ranks them on presentation fidelity, fold confidence, and manufacturability
@@ -78,7 +78,7 @@ for epitope-focused vaccine design").
 ```
 Epitope motif PDB + motif residues
   ↓
-RFD4-Proteina (in-process, H100) → K scaffolds (motif-scaffolding condition_spec: C_CRD + C_SEQ on the motif; placement indexed, or unindexed via C_IDX)
+RFD4-Proteina (rfd4_proteina endpoint, H100) → K scaffolds (motif-scaffolding condition_spec: C_CRD + C_SEQ on the motif; placement indexed, or unindexed via C_IDX)
   ↓
 [optional] ProteinMPNN → redesign the SCAFFOLD (fix the epitope) → ESMFold re-fold
   ↓
@@ -92,7 +92,7 @@ Ranked shortlist + top-K PDBs
 ### Key Files
 
 - `modules/large_molecule/vaccine_immunogen/vaccine_immunogen_v1/notebooks/01_run_vaccine_immunogen.py` — orchestrator loop
-- `modules/large_molecule/vaccine_immunogen/vaccine_immunogen_v1/notebooks/utils.py` — RFD4 in-process motif-scaffolding generator, sequence-located motif-RMSD, endpoint helpers, reward composer
+- `modules/large_molecule/vaccine_immunogen/vaccine_immunogen_v1/notebooks/utils.py` — RFD4 endpoint motif-scaffolding generator (`generate_via_rfd4_endpoint`), sequence-located motif-RMSD, endpoint helpers, reward composer
 - `modules/core/app/backend/app/services/vaccine_immunogen.py` — dispatcher + search + result loaders
 - `modules/core/app/backend/app/routers/vaccine_immunogen.py` — `/api/vaccine_immunogen/*` (incl. `/color_structure`)
 - `modules/core/app/backend/app/services/vaccine_coloring.py` — per-residue coloring for the result-dialog viewer (motif / pLDDT / liabilities; reuses the antibody encoders)
@@ -100,8 +100,9 @@ Ranked shortlist + top-K PDBs
 
 ### Underlying models / endpoints
 
-- **Generation:** RFD4-Proteina loaded in-process on the orchestrator's `GPU_1xH100` job (requires the
-  `rfd4_proteina` submodule deployed first — the orchestrator loads its staged flow + AE checkpoints).
+- **Generation:** RFD4-Proteina served on the `rfd4_proteina` endpoint (requires the
+  `rfd4_proteina` submodule deployed first — the endpoint has the flow + AE checkpoints baked in); the
+  orchestrator job itself runs on `GPU_1xH100`.
 - **Validation / scoring endpoints:** ProteinMPNN, ESMFold, NetSolP, DeepSTABp, and (optional) MHCflurry
   (MHC-I), HLAIIPred (MHC-II). Shared with Antibody Design + Guided Enzyme Optimization. Epitope-presentation
   fidelity (motif RMSD) needs no endpoint — it is a biotite backbone superposition of the ESMFold-folded

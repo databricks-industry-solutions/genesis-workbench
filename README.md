@@ -52,8 +52,8 @@ Genesis Workbench is an open-source, Databricks-native blueprint that packages b
 
 **Get started fast with prepackaged models and workflows — and clear patterns to customize and extend them with your own.**
 
-- **Pre-packaged biological models** ready to deploy: ESMFold, OpenFold3, ProteinMPNN, RFDiffusion, scGPT, SCimilarity, Scanpy, rapids-singlecell (part of scverse), ChemProp, DiffDock, Boltz, NVIDIA Parabricks, NVIDIA BioNeMo and more.
-- **Tailored workflows** across protein design, drug discovery, single-cell analysis, and variant analysis — including **Antibody (VHH) Design**, **Vaccine Immunogen Design**, and guided **Enzyme** & **Molecule** optimization — each a UI tab with sane defaults.
+- **Pre-packaged biological models** ready to deploy: ESMFold, OpenFold3, ProteinMPNN, RFDiffusion, scGPT, SCimilarity, Scanpy, rapids-singlecell (part of scverse), ChemProp, DiffDock, Boltz, NVIDIA Parabricks, NVIDIA BioNeMo, NVIDIA CodonFM and more.
+- **Tailored workflows** across protein design, drug discovery, single-cell analysis, and variant analysis — including **Antibody (VHH) Design**, **Vaccine Immunogen Design**, guided **Enzyme** & **Molecule** optimization, and CodonFM-powered **Codon Optimization** & **Variant Scoring** — each a UI tab with sane defaults.
 - **Built on Databricks primitives**: Asset Bundles, Workflows, Model Serving, MLflow, Unity Catalog, and Databricks Apps — so everything you run is governed, reproducible, and traceable.
 - **Modular and extensible**: each capability is an independent module that can be deployed and destroyed independently.
 
@@ -71,7 +71,7 @@ Single-cell RNA-seq at scale. Run end-to-end pipelines on millions of cells with
 📖 [Single Cell Analysis](modules/core/app/backend/documentation/single_cell_analysis.md) · [Cell Type Annotation](modules/core/app/backend/documentation/cell_type_annotation.md) · [Cell Similarity Search](modules/core/app/backend/documentation/cell_similarity.md) · [Gene Perturbation Prediction](modules/core/app/backend/documentation/perturbation_prediction.md)
 
 ### Large Molecule
-Protein structure prediction, design, and engineering. Fold proteins in seconds with **ESMFold** or at high accuracy (monomers and complexes) with **OpenFold3**; design backbones with **RFDiffusion** + **ProteinMPNN**; redesign sequences for a fixed backbone (inverse folding) and validate by re-folding; and run BLAST-like search across 150M+ sequences with **ESM-2** embeddings. The **Guided Enzyme Optimization** workflow chains Proteina-Complexa, ProteinMPNN, ESMFold, Boltz, NetSolP, PLTNUM, DeepSTABp, and MHCflurry into a reward-weighted scaffold-and-score loop, ranking variants on motif fidelity, fold confidence, optional substrate complex, and four developability axes (solubility, half-life, melting temperature, immunogenicity). The NVIDIA×Baker **RFD4-Proteina** flow-matching model — served on an H100 endpoint via Express env_pack — generates backbones de novo and powers two in-process design workflows: **Antibody (VHH) Design**, single-domain nanobodies optimized against an antigen epitope for binding, fold confidence, and developability; and **Vaccine Immunogen Design**, conserved epitopes grafted onto de-novo scaffolds and optimized for epitope presentation (motif RMSD), fold confidence, and manufacturability.
+Protein structure prediction, design, and engineering. Fold proteins in seconds with **ESMFold** or at high accuracy (monomers and complexes) with **OpenFold3**; design backbones with **RFDiffusion** + **ProteinMPNN**; redesign sequences for a fixed backbone (inverse folding) and validate by re-folding; and run BLAST-like search across 150M+ sequences with **ESM-2** embeddings. The **Guided Enzyme Optimization** workflow chains Proteina-Complexa, ProteinMPNN, ESMFold, Boltz, NetSolP, PLTNUM, DeepSTABp, and MHCflurry into a reward-weighted scaffold-and-score loop, ranking variants on motif fidelity, fold confidence, optional substrate complex, and four developability axes (solubility, half-life, melting temperature, immunogenicity). The NVIDIA×Baker **RFD4-Proteina** flow-matching model — served on an H100 endpoint via Express env_pack — generates backbones de novo and powers two in-process design workflows: **Antibody (VHH) Design**, single-domain nanobodies optimized against an antigen epitope for binding, fold confidence, and developability; and **Vaccine Immunogen Design**, conserved epitopes grafted onto de-novo scaffolds and optimized for epitope presentation (motif RMSD), fold confidence, and manufacturability. Finally, **Codon Optimization** uses NVIDIA **CodonFM** (Encodon-5B) to back-translate any designed protein into a codon-optimized, make-able gene — swapping synonymous codons to raise the model's masked pseudo-log-likelihood, blended with the target host's codon usage (host weight λ; also reports CAI), with the protein held identical.
 
 **Models bundled:** ESMFold, ESM-2 Embeddings, OpenFold3, ProteinMPNN, RFDiffusion, Boltz, RFD4-Proteina
 
@@ -85,9 +85,9 @@ Drug-discovery essentials. Generate candidate molecules from a seed scaffold or 
 📖 [Guided Molecule Design](modules/core/app/backend/documentation/guided_molecule_design.md) · [Molecular Docking](modules/core/app/backend/documentation/molecular_docking.md) · [Protein Binder Design](modules/core/app/backend/documentation/protein_binder_design.md) · [Ligand Binder Design](modules/core/app/backend/documentation/ligand_binder_design.md) · [Motif Scaffolding](modules/core/app/backend/documentation/motif_scaffolding.md) · [ADMET & Safety](modules/core/app/backend/documentation/admet_safety.md)
 
 ### Genomics
-Variant analysis at population scale. Call germline variants from FASTQ files with GPU-accelerated NVIDIA Parabricks, ingest VCFs into Delta tables for fast SQL/Spark queries, run genome-wide association studies (GWAS) using Glow, and annotate variants with ClinVar clinical-significance data. Inline interactive charts in the UI break down findings by gene, ACMG category, clinical significance, and zygosity.
+Variant analysis at population scale. Call germline variants from FASTQ files with GPU-accelerated NVIDIA Parabricks, ingest VCFs into Delta tables for fast SQL/Spark queries, run genome-wide association studies (GWAS) using Glow, and annotate variants with ClinVar clinical-significance data. Inline interactive charts in the UI break down findings by gene, ACMG category, clinical significance, and zygosity. **Variant Scoring** adds a model-predicted impact for coding variants with NVIDIA **CodonFM** (Encodon-5B-CDWT) — a ref/alt codon log-likelihood ratio that complements ClinVar for the novel / VUS / synonymous variants a lookup can't call.
 
-**Components:** NVIDIA Parabricks variant calling, Glow GWAS, Spark VCF→Delta ingestion, ClinVar annotation
+**Components:** NVIDIA Parabricks variant calling, Glow GWAS, Spark VCF→Delta ingestion, ClinVar annotation, CodonFM-CDWT variant scoring
 
 📖 [Variant Calling](modules/core/app/backend/documentation/variant_calling.md) · [VCF Ingestion](modules/core/app/backend/documentation/vcf_ingestion.md) · [GWAS Analysis](modules/core/app/backend/documentation/gwas_analysis.md) · [Variant Annotation](modules/core/app/backend/documentation/variant_annotation.md) · [Variant Scoring](modules/core/app/backend/documentation/variant_scoring.md)
 
@@ -165,6 +165,8 @@ Genesis Workbench ships open models and open datasets across all modules. Models
 | SCimilarity | single_cell / scimilarity | `scimilarity==0.4.0` | Single-cell embeddings + nearest-cell search |
 | Rapids-SingleCell / Scanpy | single_cell / rapidssinglecell, scanpy | RAPIDS, Scanpy | GPU/CPU single-cell QC, clustering, UMAP, DE, enrichment |
 | BioNeMo ESM-2 (fine-tune / inference) | bionemo | NVIDIA BioNeMo | ESM-2 fine-tuning + inference on custom assays |
+| CodonFM Encodon-5B | genomics / codonfm · large_molecule / codon_optimization | `nvidia/CodonFM-Encodon-5B-v1` | Codon language model (BERT-style, 64-codon vocab); codon optimization (masked-PLL expressibility, host-usage blend) |
+| CodonFM Encodon-5B-CDWT | genomics / variant_scoring | `nvidia/CodonFM-Encodon-5B-CDWT-v1` | Codon-weighted-masking checkpoint; coding-variant effect scoring (ref/alt codon LLR) |
 
 ### Datasets
 
@@ -491,3 +493,9 @@ Vaccine Immunogen | batch workflow on RFD4-Proteina motif-scaffolding — reuses
 Vaccine Immunogen | rfd4-proteina (in-process on H100) | BSD-3 | https://github.com/RosettaCommons/RFD4-Proteina
 Vaccine Immunogen | biotite==1.6.0 | BSD-3 | https://github.com/biotite-dev/biotite
 Vaccine Immunogen | torch==2.14.1+cu132 | BSD-3 | https://github.com/pytorch/pytorch
+CodonFM | CodonFM source (NVIDIA-BioNeMo/CodonFM — cloned at runtime, not vendored) | Apache2.0 | https://github.com/NVIDIA-BioNeMo/CodonFM
+CodonFM | MODEL WEIGHTS (Encodon-5B-v1 — base random-masking checkpoint) | NVIDIA Open Model License | https://huggingface.co/nvidia/CodonFM-Encodon-5B-v1
+Variant Scoring | batch workflow — CodonFM-CDWT ref/alt codon scoring + GENCODE/GRCh38 resolver (pyfaidx); no serving endpoint | |
+Variant Scoring | MODEL WEIGHTS (Encodon-5B-CDWT-v1 — codon-weighted-masking, variant effect) | NVIDIA Open Model License | https://huggingface.co/nvidia/CodonFM-Encodon-5B-CDWT-v1
+Codon Optimization | batch workflow — CodonFM (base) back-translation + synonymous-codon optimization; no serving endpoint | |
+Codon Optimization | host codon-usage tables (Kazusa-derived, generated at authoring time with python_codon_tables; vendored in the orchestrator) | MIT | https://pypi.org/project/python-codon-tables/
