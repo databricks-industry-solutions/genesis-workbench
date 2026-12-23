@@ -4,6 +4,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 
 import { api } from '@/api/client'
 import { DataTable } from '@/components/DataTable'
+import { Dialog } from '@/components/Dialog'
 import { InProgressDot } from '@/components/InProgressBadge'
 import { Tabs } from '@/components/Tabs'
 import { useThemeStore, type Theme } from '@/stores/theme'
@@ -101,6 +102,22 @@ function EndpointTab() {
     mutationFn: () => api.startEndpointsTrigger(numHours),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['settings', 'start-endpoints', 'status'] })
+    },
+  })
+
+  const [confirmStop, setConfirmStop] = useState(false)
+  const stopStatus = useQuery({
+    queryKey: ['settings', 'stop-endpoints', 'status'],
+    queryFn: api.stopEndpointsStatus,
+    refetchInterval: 15_000,
+  })
+  const stop = useMutation({
+    mutationFn: () => api.stopEndpointsTrigger(),
+    onSuccess: () => {
+      setConfirmStop(false)
+      qc.invalidateQueries({ queryKey: ['settings', 'start-endpoints', 'status'] })
+      qc.invalidateQueries({ queryKey: ['settings', 'stop-endpoints', 'status'] })
+      qc.invalidateQueries({ queryKey: ['settings', 'endpoints'] })
     },
   })
 
@@ -218,7 +235,81 @@ function EndpointTab() {
             )}
           </div>
         )}
+
+        <div className="mt-6 border-t border-border pt-4">
+          <h3 className="text-sm font-semibold">Stop All Endpoints</h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Stops every serving endpoint to free compute (including always-on GPU
+            endpoints). A running keep-alive job is cancelled first. In-flight requests
+            will fail; bring endpoints back with Start All Endpoints above.
+          </p>
+
+          {stopStatus.data?.active ? (
+            <div className="mt-3 rounded-md border border-warning bg-warning/10 p-4 text-sm">
+              <div className="flex items-center gap-2 font-semibold">
+                <InProgressDot />
+                Stop job is running (Run ID: {stopStatus.data.run_id})
+              </div>
+              <div className="mt-2 text-xs">
+                <span className="text-muted-foreground">Started:</span>{' '}
+                {stopStatus.data.start_time_iso
+                  ? new Date(stopStatus.data.start_time_iso).toLocaleString()
+                  : 'unknown'}
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3 flex items-center gap-3">
+              <button
+                onClick={() => setConfirmStop(true)}
+                disabled={stop.isPending}
+                className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-sm text-destructive hover:bg-destructive/20 disabled:opacity-50"
+              >
+                {stop.isPending ? 'Stopping…' : 'Stop All Endpoints'}
+              </button>
+              {stop.isSuccess && (
+                <span className="text-xs text-muted-foreground">
+                  Stop job started
+                  {stop.data?.keep_alive_cancelled ? ' · keep-alive cancelled' : ''}.
+                </span>
+              )}
+              {stop.error && (
+                <span className="text-xs text-destructive">{String(stop.error)}</span>
+              )}
+            </div>
+          )}
+        </div>
       </section>
+
+      <Dialog
+        open={confirmStop}
+        onClose={() => setConfirmStop(false)}
+        title="Stop all endpoints?"
+        width="max-w-md"
+      >
+        <div className="space-y-4 text-sm">
+          <p className="text-muted-foreground">
+            This stops <strong>every</strong> deployed serving endpoint to free compute.
+            Any in-flight requests or running UI workflows that call an endpoint will
+            fail. If a keep-alive job is running it will be cancelled first. You can bring
+            endpoints back any time with <strong>Start All Endpoints</strong>.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              onClick={() => setConfirmStop(false)}
+              className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={() => stop.mutate()}
+              disabled={stop.isPending}
+              className="rounded-md bg-destructive px-3 py-1.5 text-sm text-white hover:opacity-90 disabled:opacity-50"
+            >
+              {stop.isPending ? 'Stopping…' : 'Stop all endpoints'}
+            </button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   )
 }

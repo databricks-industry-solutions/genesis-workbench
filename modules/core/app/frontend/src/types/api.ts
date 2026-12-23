@@ -92,6 +92,17 @@ export type StartEndpointsStatusResponse = {
   remaining_minutes?: number | null
 }
 
+export type StopEndpointsTriggerResponse = {
+  run_id: string
+  keep_alive_cancelled: boolean
+}
+
+export type StopEndpointsStatusResponse = {
+  active: boolean
+  run_id?: number | null
+  start_time_iso?: string | null
+}
+
 export type WorkflowRun = {
   job_id: number
   job_name: string

@@ -1,0 +1,39 @@
+resources:
+  jobs:
+    stop_all_endpoints_job:
+      name: dbx_gwb_stop_all_endpoints
+
+      email_notifications:
+        on_failure:
+          - ${var.current_user}
+
+      tasks:
+        - task_key: stop_all_endpoints_task
+          disable_auto_optimization: true
+          notebook_task:
+            notebook_path: ../../notebooks/stop_all_endpoints.py
+          max_retries: 0
+
+      environments:
+        - environment_key: default
+          spec:
+            client: '4'
+
+      max_concurrent_runs: 1
+
+      # The Genesis Workbench app triggers this job via jobs.run_now (Stop All
+      # Endpoints button). Grant the app service principal run permission
+      # declaratively so it survives every deploy — mirrors start_all_endpoints_job.
+      permissions:
+        - level: CAN_MANAGE
+          service_principal_name: ${resources.apps.genesis_workbench_app.service_principal_client_id}
+
+      parameters:
+        - name: catalog
+          default: ${var.core_catalog_name}
+        - name: schema
+          default: ${var.core_schema_name}
+        - name: sql_warehouse_id
+          default: ${var.sql_warehouse_id}
+
+      tags: ${var.common_resource_tags}

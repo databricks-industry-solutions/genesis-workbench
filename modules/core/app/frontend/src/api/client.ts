@@ -128,6 +128,8 @@ import type {
   TeddyAnnotateResponse,
   ProfileSaveRequest,
   StartEndpointsStatusResponse,
+  StopEndpointsStatusResponse,
+  StopEndpointsTriggerResponse,
   SystemSettingsResponse,
   WorkflowRunsResponse,
 } from '@/types/api'
@@ -184,6 +186,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ num_hours }),
     }),
+  stopEndpointsTrigger: () =>
+    request<StopEndpointsTriggerResponse>('/api/settings/stop-endpoints/trigger', {
+      method: 'POST',
+    }),
+  stopEndpointsStatus: () =>
+    request<StopEndpointsStatusResponse>('/api/settings/stop-endpoints/status'),
 
   monitoringRuns: (days_back: number) =>
     request<WorkflowRunsResponse>(`/api/monitoring/runs?days_back=${days_back}`),

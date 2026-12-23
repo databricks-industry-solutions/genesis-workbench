@@ -66,6 +66,17 @@ class StartEndpointsTriggerResponse(BaseModel):
     run_id: str
 
 
+class StopEndpointsTriggerResponse(BaseModel):
+    run_id: str
+    keep_alive_cancelled: bool
+
+
+class StopEndpointsStatusResponse(BaseModel):
+    active: bool
+    run_id: int | None = None
+    start_time_iso: str | None = None
+
+
 def _endpoint_status_from_resp(resp: dict) -> str:
     state = resp.get("state", {}) or {}
     ready = state.get("ready", "UNKNOWN")
@@ -245,3 +256,98 @@ def start_endpoints_trigger(
             status.HTTP_502_BAD_GATEWAY, f"Failed to start the endpoints job: {e}"
         )
     return StartEndpointsTriggerResponse(run_id=str(run_id))
+
+
+def _first_running_run(w: WorkspaceClient, job_id: str | int) -> dict | None:
+    """Return the first PENDING/RUNNING/BLOCKED run for a job, or None. The caller
+    handles exceptions (and whether a missing job id means 'inactive')."""
+    resp = w.api_client.do(
+        "GET", "/api/2.1/jobs/runs/list", query={"job_id": str(job_id), "limit": "5"}
+    )
+    for run in resp.get("runs", []):
+        if run.get("state", {}).get("life_cycle_state", "") in ("PENDING", "RUNNING", "BLOCKED"):
+            return run
+    return None
+
+
+def _cancel_running_keep_alive(w: WorkspaceClient) -> bool:
+    """Best-effort cancel of a running Start-All-Endpoints keep-alive run so its
+    pings don't immediately re-wake the endpoints we're about to stop. The app SP
+    holds CAN_MANAGE on that job (declared in start_all_endpoints.yml), which
+    permits cancelling its runs. Returns True if a run was cancelled."""
+    job_id = workbench.get_job_id("start_all_endpoints_job_id") or None
+    if not job_id:
+        return False
+    try:
+        run = _first_running_run(w, job_id)
+        if run is not None:
+            w.api_client.do(
+                "POST", "/api/2.1/jobs/runs/cancel", body={"run_id": run.get("run_id")}
+            )
+            return True
+    except Exception:
+        return False
+    return False
+
+
+@router.get("/stop-endpoints/status", response_model=StopEndpointsStatusResponse)
+def stop_endpoints_status(_: CurrentUserDep) -> StopEndpointsStatusResponse:
+    job_id = workbench.get_job_id("stop_all_endpoints_job_id") or None
+    if not job_id:
+        return StopEndpointsStatusResponse(active=False)
+    try:
+        w = WorkspaceClient()
+        run = _first_running_run(w, job_id)
+        if run is None:
+            return StopEndpointsStatusResponse(active=False)
+        start_ms = run.get("start_time")
+        start_time = (
+            datetime.fromtimestamp(start_ms / 1000, tz=timezone.utc) if start_ms else None
+        )
+        return StopEndpointsStatusResponse(
+            active=True,
+            run_id=run.get("run_id"),
+            start_time_iso=start_time.isoformat() if start_time else None,
+        )
+    except Exception:
+        return StopEndpointsStatusResponse(active=False)
+
+
+@router.post("/stop-endpoints/trigger", response_model=StopEndpointsTriggerResponse)
+def stop_endpoints_trigger(_: CurrentUserDep) -> StopEndpointsTriggerResponse:
+    # Verify the stop job is configured BEFORE touching the keep-alive — otherwise a
+    # pre-redeploy 409 would leave the keep-alive cancelled with nothing stopped.
+    job_id = workbench.get_job_id("stop_all_endpoints_job_id") or None
+    if not job_id:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Stop All Endpoints job is not configured. Redeploy the core module.",
+        )
+
+    # Cancel the keep-alive (best effort) so its pings don't re-wake the endpoints
+    # the stop job is about to stop.
+    w = WorkspaceClient()  # app SP: CAN_MANAGE on the keep-alive job → cancel allowed
+    cancelled = _cancel_running_keep_alive(w)
+
+    s = get_settings()
+    try:
+        run_id = workbench.execute_workflow(
+            int(job_id),
+            {
+                "catalog": s.catalog,
+                "schema": s.schema,
+                "sql_warehouse_id": s.warehouse_id,
+            },
+        )
+    except Exception as e:
+        msg = str(e)
+        if "PERMISSION_DENIED" in msg or "does not have" in msg or "permission" in msg.lower():
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY,
+                "The app's service principal lacks run permission on the Stop All Endpoints "
+                "job. Grant it CAN_MANAGE_RUN (a full core redeploy regrants it).",
+            )
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, f"Failed to start the stop-endpoints job: {e}"
+        )
+    return StopEndpointsTriggerResponse(run_id=str(run_id), keep_alive_cancelled=cancelled)

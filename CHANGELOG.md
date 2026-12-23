@@ -1,5 +1,30 @@
 # Genesis Workbench — Changelog
 
+## Unreleased — Settings: Stop All Endpoints (free compute on demand)
+
+Adds a **Stop All Endpoints** button to **Settings → Endpoint Management**, the reversible inverse of the
+existing **Start All Endpoints** keep-alive. It stops every active serving endpoint via the serving
+`config:stop` API — freeing compute including always-on GPU endpoints (GPU_XLARGE never scales to zero) —
+without deleting them; **Start All Endpoints** brings them back. The endpoints table already renders the
+resulting `⚪ Stopped` state.
+
+**Why a job (not a direct app call).** `config:stop` is a manage-level operation on each endpoint, but the
+app service principal only holds `CAN_QUERY` (granted by `set_app_permissions_for_endpoint`). So — exactly
+like Start — the stop runs inside a new job (`dbx_gwb_stop_all_endpoints`, `notebooks/stop_all_endpoints.py`)
+executed as the job owner (who holds manage); the app only needs `CAN_MANAGE_RUN`, granted declaratively in
+`stop_all_endpoints.yml` so it survives every deploy. The notebook mirrors `start_all_endpoints.py` (parallel
+per-endpoint calls, retry on 429/5xx, already-stopped 400 treated as success).
+
+**Keep-alive handling.** The app route (`POST /api/settings/stop-endpoints/trigger`) first cancels any
+running Start-All-Endpoints run (the app SP has `CAN_MANAGE` on that job → cancel allowed) so its pings don't
+immediately re-wake the endpoints, **then** triggers the stop job; the response reports `keep_alive_cancelled`.
+The UI gates the action behind a confirmation dialog (in-flight endpoint calls will fail).
+
+**Activation requires a core redeploy.** The new job's id is registered into the `settings` table by
+`initialize_core` (new `stop_all_endpoints_job_id` row + `initialize_core.yml` parameter). Until a core
+redeploy runs that, the route returns `409` ("Stop All Endpoints job is not configured. Redeploy the core
+module.") — the same contract Start uses when its job id is absent.
+
 ## Unreleased — Codon Optimization: host alignment (CodonFM + host codon usage)
 
 The Host dropdown now actually steers optimization (it was metadata-only). `01_run_codon_optimization.py`

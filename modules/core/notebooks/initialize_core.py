@@ -9,6 +9,7 @@ dbutils.widgets.text("catalog", "genesis_workbench", "Catalog")
 dbutils.widgets.text("schema", "genesis_schema", "Schema")
 dbutils.widgets.text("deploy_model_job_id", "1234", "Deploy Model Job ID")
 dbutils.widgets.text("start_all_endpoints_job_id", "1234", "Start All Endpoints Job ID")
+dbutils.widgets.text("stop_all_endpoints_job_id", "1234", "Stop All Endpoints Job ID")
 dbutils.widgets.text("run_ai_canvas_workflow_job_id", "1234", "Vortex (ai_canvas) Orchestrator Job ID")
 dbutils.widgets.text("admin_usage_dashboard_id", "1234", "ID of usage dashboard")
 dbutils.widgets.text("application_secret_scope", "dbx_genesis_workbench", "Secret Scope used by application")
@@ -20,6 +21,7 @@ catalog = dbutils.widgets.get("catalog")
 schema = dbutils.widgets.get("schema")
 deploy_model_job_id = dbutils.widgets.get("deploy_model_job_id")
 start_all_endpoints_job_id = dbutils.widgets.get("start_all_endpoints_job_id")
+stop_all_endpoints_job_id = dbutils.widgets.get("stop_all_endpoints_job_id")
 run_ai_canvas_workflow_job_id = dbutils.widgets.get("run_ai_canvas_workflow_job_id")
 admin_usage_dashboard_id = dbutils.widgets.get("admin_usage_dashboard_id")
 secret_scope = dbutils.widgets.get("application_secret_scope")
@@ -140,6 +142,7 @@ query= f"""
     ('databricks_app_name', '{databricks_app_name}','core'),    
     ('deploy_model_job_id', '{deploy_model_job_id}', 'core'),
     ('start_all_endpoints_job_id', '{start_all_endpoints_job_id}', 'core'),
+    ('stop_all_endpoints_job_id', '{stop_all_endpoints_job_id}', 'core'),
     ('run_ai_canvas_workflow_job_id', '{run_ai_canvas_workflow_job_id}', 'core'),
     ('secret_scope', '{secret_scope}', 'core')
 """
