@@ -18,7 +18,7 @@ indices**, and dispatch its **batch jobs** — **never `import genesis_workbench
 | Find similar proteins by embedding | **gwb-sequence-search** |
 | Annotate / embed / perturb single cells (scRNA-seq, AnnData) | **gwb-single-cell** |
 | Nearest-neighbor / similarity / annotation over any GWB index | **gwb-vector-search** |
-| Launch a long/heavy workflow (enzyme optimization, variant calling, GWAS, (re)build a reference) | **gwb-batch-jobs** |
+| Launch a long/heavy workflow (enzyme optimization, variant calling, GWAS, CodonFM variant-impact scoring, CodonFM codon optimization, (re)build a reference) | **gwb-batch-jobs** |
 | Embed/score a *large* dataset across many GPUs, or build their own VS index | **gwb-ray-batch-inference** |
 | Get a GPU in a notebook/job (serverless A10) | **gwb-serverless-gpu** |
 | See what models / indices / jobs are available | **gwb-discover-resources** |
@@ -37,4 +37,7 @@ indices**, and dispatch its **batch jobs** — **never `import genesis_workbench
 Models span **large-molecule** (ESMFold, Boltz-2, Proteina-Complexa, RFdiffusion, ProteinMPNN, ESM-2,
 OpenFold3), **small-molecule** (ChemProp/KERMT ADMET, DiffDock, GenMol, NetSolP, DeepSTABp,
 PLTNUM, MHCflurry), **single-cell** (TEDDY, scGPT, SCimilarity), and **genomics** (Parabricks, GWAS, VCF).
+**CodonFM (Encodon-5B)** powers two batch workflows (not serving endpoints): **Variant Scoring** (genomics —
+CDWT checkpoint, coding-variant impact as a ref/alt codon LLR) and **Codon Optimization** (large-molecule —
+synonymous back-translation blended with host codon usage); dispatch both via **gwb-batch-jobs**.
 Run **gwb-discover-resources** to see exactly what's deployed and awake in this workspace.

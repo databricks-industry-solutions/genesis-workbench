@@ -1,6 +1,6 @@
 ---
 name: gwb-batch-jobs
-description: Dispatch a long-running Genesis Workbench batch workflow from a notebook via the Databricks Jobs API, then poll it and read results from MLflow, a Delta table, or a UC Volume. Use for life-sciences workflows that are too long or heavy for a synchronous endpoint call and run as a GWB job — guided enzyme optimization, GPU variant calling (Parabricks), VCF ingestion, GWAS, model (re)registration and reference (re)builds. Triggers on "run the enzyme optimization", "launch/kick off a batch job", "variant calling", "parabricks", "GWAS", "run it as a job and check the results", "long-running workflow".
+description: Dispatch a long-running Genesis Workbench batch workflow from a notebook via the Databricks Jobs API, then poll it and read results from MLflow, a Delta table, or a UC Volume. Use for life-sciences workflows that are too long or heavy for a synchronous endpoint call and run as a GWB job — guided enzyme optimization, GPU variant calling (Parabricks), VCF ingestion, GWAS, CodonFM variant (impact) scoring, CodonFM codon optimization, model (re)registration and reference (re)builds. Triggers on "run the enzyme optimization", "launch/kick off a batch job", "variant calling", "parabricks", "GWAS", "variant scoring", "score variants with CodonFM", "codon optimization", "codon-optimize this protein", "run it as a job and check the results", "long-running workflow".
 ---
 
 # Dispatch Genesis Workbench batch workflows from a notebook
@@ -60,6 +60,13 @@ while True:
   Accurate adds Feynman-Kac steering (`fk_*` params); hours-long.
 - **`parabricks_alignment` / `vcf_ingestion_glow` / `gwas_glow_analysis`** — genomics (GPU align, Glow
   VCF→Delta, GWAS). The GWAS/VCF/variant-annotation setup jobs are classic (`%sh`/Glow); the rest serverless.
+- **`run_variant_scoring`** (serverless GPU) — CodonFM (Encodon-5B-CDWT) coding-variant impact scoring;
+  pass `input_table` (variants: native `chrom/pos/ref/alt` or the VCF/Glow schema) → writes an `output_table`
+  with the ref/alt codon log-likelihood ratio (complements ClinVar for novel / VUS / synonymous variants).
+- **`run_codon_optimization`** (serverless GPU) — CodonFM (Encodon-5B) back-translation; pass `input_table`
+  (a protein-sequence table, e.g. a prior Antibody/Enzyme design run) + `host` (`mammalian` / `e_coli` /
+  `yeast`) → writes an `output_table` of codon-optimized DNA (synonymous swaps that raise masked PLL,
+  host-usage-blended; protein preserved).
 - **`register_*` / `sequence_search_workflow`** — model (re)registration + reference/VS (re)builds; mostly
   idempotent (self-skip when already built).
 
