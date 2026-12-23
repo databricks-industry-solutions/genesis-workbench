@@ -27,6 +27,11 @@ Glow, no Spark required**. This is the Genie Code version of the Claude Code ski
    ClinVar table are missing, raise — don't silently fall back. (Genesis Workbench reaps idle
    compute; the genomics module must be deployed.)
 
+> **Related — model-predicted impact for the variants ClinVar can't call.** For novel / VUS / synonymous
+> coding variants with no ClinVar assertion, GWB's **Variant Scoring** workflow (CodonFM `Encodon-5B-CDWT`)
+> adds a ref/alt codon log-likelihood ratio as a complementary impact signal. It's a separate batch job —
+> dispatch `run_variant_scoring` with the called-variants table as `input_table` (see **gwb-batch-jobs**).
+
 ## How to respond (generation procedure)
 When the request matches, generate these cells in order:
 1. **Markdown** — paper citation (DeepVariant: Poplin et al., *Nat. Biotechnol.* 2018), the one-line
