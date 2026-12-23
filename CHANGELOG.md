@@ -1,5 +1,25 @@
 # Genesis Workbench — Changelog
 
+## Unreleased — CodonFM workflows exposed as MCP tools + Genie Code skills
+
+The two CodonFM batch workflows — **Variant Scoring** (`run_variant_scoring`, genomics) and **Codon
+Optimization** (`run_codon_optimization`, large_molecule) — are now registered as BATCH nodes in
+`genesis_workbench/builtin_nodes.py`, so the capability core surfaces them everywhere it already surfaces the
+other prebuilt workflows: the Vortex canvas palette **and** the `mcp-genesis-workbench` MCP server, which
+auto-generates one `workflow_<type>` tool per capability. They dispatch via the generic
+`_dispatch_job(params → job_parameters)` path (no custom handler needed), with node params matching the
+jobs' declared parameters: `variant_scoring` → `input_table` / `output_table`; `codon_optimization` →
+`input_table` / `host` (`mammalian`/`e_coli`/`yeast`) / `output_table`. New MCP tools:
+`workflow_variant_scoring`, `workflow_codon_optimization`.
+
+**Requires a core redeploy to go live:** `publish_node_catalog_job` must republish the `node_catalog` table
+and the MCP app must redeploy — i.e. a full `cd modules/core && ./update.sh <cloud>` (NOT `--ui-only`, which
+skips the MCP app). Until then the live MCP server won't list the two new tools.
+
+Also updated the **Genie Code skills** (`genie_code_skills/`) with CodonFM: `gwb-batch-jobs` (the two
+dispatchable jobs + triggers), the `genesis-workbench` umbrella (routing + installed-models),
+`gwb-discover-resources` (job-discovery filter), and a cross-reference from `variant-calling-from-paper`.
+
 ## Unreleased — Settings: Stop All Endpoints (free compute on demand)
 
 Adds a **Stop All Endpoints** button to **Settings → Endpoint Management**, the reversible inverse of the

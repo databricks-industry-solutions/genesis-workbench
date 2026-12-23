@@ -36,7 +36,8 @@ print("— jobs —")
 for j in w.jobs.list():
     n = j.settings.name
     if n and (n.startswith("register_") or "gwb" in n or n in (
-            "sequence_search_workflow","parabricks_alignment","vcf_ingestion_glow","gwas_glow_analysis")):
+            "sequence_search_workflow","parabricks_alignment","vcf_ingestion_glow","gwas_glow_analysis",
+            "run_variant_scoring","run_codon_optimization")):
         print(f"  {j.job_id}  {n}")
 ```
 

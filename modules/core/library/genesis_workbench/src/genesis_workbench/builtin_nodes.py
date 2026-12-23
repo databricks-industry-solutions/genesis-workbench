@@ -356,6 +356,22 @@ _WORKFLOW_NODES: list[NodeType] = [
             ParamField("pvalue_threshold", "p-value threshold", "string", default="5e-8"),
         ],
     ),
+    NodeType(
+        type="variant_scoring", label="Variant Scoring", category=NodeCategory.BATCH,
+        kind=_KIND_JOB, module="genomics", job_name="run_variant_scoring",
+        description="Score coding variants by CodonFM (Encodon-5B-CDWT) predicted impact — a "
+                    "ref/alt codon log-likelihood ratio that complements ClinVar for novel / "
+                    "VUS / synonymous variants.",
+        inputs=[Port("table", PortType.TABLE, "Variants table")],
+        outputs=[Port("scored", PortType.TABLE, "Scored variants (CodonFM LLR)")],
+        params=[
+            ParamField("input_table", "Input variants table", "string", default="",
+                       help="catalog.schema.table of variants (native chrom/pos/ref/alt or the "
+                            "VCF/Glow schema); leave empty when wired from an upstream node."),
+            ParamField("output_table", "Output table", "string", default="",
+                       help="Destination table for scored variants; empty = auto-named."),
+        ],
+    ),
     # ── Structure prediction ──
     NodeType(
         type="alphafold2", label="OpenFold3 Structure Prediction", category=NodeCategory.BATCH,
@@ -363,6 +379,27 @@ _WORKFLOW_NODES: list[NodeType] = [
         description="High-accuracy 3D structure prediction from a protein sequence (or complex).",
         inputs=[Port("sequence", PortType.SEQUENCE)],
         outputs=[Port("pdb", PortType.PDB)],
+    ),
+    # ── Codon optimization ──
+    NodeType(
+        type="codon_optimization", label="Codon Optimization", category=NodeCategory.BATCH,
+        kind=_KIND_JOB, module="large_molecule", job_name="run_codon_optimization",
+        description="Back-translate proteins to a codon-optimized DNA coding sequence with "
+                    "CodonFM (Encodon-5B) — swap synonymous codons to raise the model's masked "
+                    "pseudo-log-likelihood, blended with the target host's codon usage; the "
+                    "protein is preserved exactly.",
+        inputs=[Port("table", PortType.TABLE, "Proteins table")],
+        outputs=[Port("optimized", PortType.TABLE, "Codon-optimized sequences")],
+        params=[
+            ParamField("input_table", "Input proteins table", "string", default="",
+                       help="catalog.schema.table with a protein-sequence column (or a prior "
+                            "Antibody/Enzyme design run); leave empty when wired from an upstream node."),
+            ParamField("host", "Expression host", "select", default="mammalian",
+                       options=["mammalian", "e_coli", "yeast"],
+                       help="Target host codon-usage table for the host-weighted blend."),
+            ParamField("output_table", "Output table", "string", default="",
+                       help="Destination table for optimized sequences; empty = auto-named."),
+        ],
     ),
     # ── Guided optimization loops ──
     NodeType(
