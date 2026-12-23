@@ -3,8 +3,8 @@
 ## Introduction
 
 Antibody Design generates and optimizes single-domain antibodies (**VHH / nanobodies**) against a
-target antigen epitope using **RFD4-Proteina** (the NVIDIA×Baker flow-matching design model) loaded
-in-process on an H100. It runs as a long batch job: RFD4 proposes VHH candidates conditioned on the
+target antigen epitope using **RFD4-Proteina** (the NVIDIA×Baker flow-matching design model) served
+on an H100 endpoint (`rfd4_proteina`). It runs as a long batch job: RFD4 proposes VHH candidates conditioned on the
 epitope, then a reward-weighted loop ranks them on binding, fold confidence, and developability and
 reseeds toward the best — the same shape as Guided Enzyme Optimization.
 
@@ -65,7 +65,7 @@ the ranked candidates, per-axis scores, a 3D viewer, and a PDB download.
 ```
 Antigen PDB + epitope hotspots
   ↓
-RFD4-Proteina (in-process, H100) → K VHH candidates (condition_spec: epitope C_HOT)
+RFD4-Proteina (rfd4_proteina endpoint, H100) → K VHH candidates (condition_spec: epitope C_HOT)
   ↓
 anarcii numbering → identify CDR loops
   ↓
@@ -81,15 +81,16 @@ Ranked shortlist + top-K PDBs
 ### Key Files
 
 - `modules/large_molecule/antibody_design/antibody_design_v1/notebooks/01_run_antibody_design.py` — orchestrator loop
-- `modules/large_molecule/antibody_design/antibody_design_v1/notebooks/utils.py` — RFD4 in-process generator, anarcii, endpoint helpers, reward composer
+- `modules/large_molecule/antibody_design/antibody_design_v1/notebooks/utils.py` — RFD4 endpoint generator (`generate_via_rfd4_endpoint`), anarcii, endpoint helpers, reward composer
 - `modules/core/app/backend/app/services/antibody_design.py` — dispatcher + search + result loaders
 - `modules/core/app/backend/app/routers/antibody_design.py` — `/api/antibody_design/*`
 - `modules/core/app/frontend/src/components/AntibodyDesignTab.tsx` — the UI tab
 
 ### Underlying models / endpoints
 
-- **Generation:** RFD4-Proteina loaded in-process on the orchestrator's `GPU_1xH100` job (requires the
-  `rfd4_proteina` submodule deployed first — the orchestrator loads its staged flow + AE checkpoints).
+- **Generation:** RFD4-Proteina served on the `rfd4_proteina` endpoint (requires the
+  `rfd4_proteina` submodule deployed first — the endpoint has the flow + AE checkpoints baked in); the
+  orchestrator job itself runs on `GPU_1xH100`.
 - **Validation / scoring endpoints:** ProteinMPNN, ESMFold, Boltz, NetSolP, PLTNUM, DeepSTABp, MHCflurry
   (MHC-I), HLAIIPred (MHC-II / CD4 / ADA). Most are shared with Guided Enzyme Optimization; HLAIIPred
   (`hlaiipred_v1`, Pfizer, Apache-2.0) is a small-molecule-module CPU endpoint added for antibody ADA screening.
